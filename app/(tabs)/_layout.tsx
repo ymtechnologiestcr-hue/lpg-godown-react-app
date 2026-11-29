@@ -35,7 +35,7 @@ export default function TabsLayout() {
         },
       }}
     >
-      {/* DRIVER TABS */}
+      {/* ===== DRIVER TABS ===== */}
       <Tabs.Screen
         name="index"
         options={{
@@ -80,7 +80,7 @@ export default function TabsLayout() {
         }}
       />
 
-      {/* GODOWN TABS */}
+      {/* ===== GODOWN TABS ===== */}
       <Tabs.Screen
         name="godown-home"
         options={{
@@ -125,7 +125,7 @@ export default function TabsLayout() {
         }}
       />
 
-      {/* PURCHASE MANAGER TABS */}
+      {/* ===== PURCHASE MANAGER TABS ===== */}
       <Tabs.Screen
         name="purchase-home"
         options={{
@@ -180,6 +180,37 @@ export default function TabsLayout() {
           ),
         }}
       />
+
+      {/* ===== HIDDEN DETAIL SCREENS (tab bar stays visible) ===== */}
+      {/* Driver detail screens */}
+      <Tabs.Screen name="allocated-cylinders" options={{ href: null }} />
+      <Tabs.Screen name="delivered-cylinders" options={{ href: null }} />
+      <Tabs.Screen name="empty-cylinders" options={{ href: null }} />
+      <Tabs.Screen name="in-hand-cylinders" options={{ href: null }} />
+      <Tabs.Screen name="delivery/[saleId]" options={{ href: null }} />
+
+      {/* Godown detail screens */}
+      <Tabs.Screen name="cashier-sale" options={{ href: null }} />
+      <Tabs.Screen name="commercial-bookings" options={{ href: null }} />
+      <Tabs.Screen name="empty-dispatches" options={{ href: null }} />
+      <Tabs.Screen name="returns-today" options={{ href: null }} />
+      <Tabs.Screen name="new-defective" options={{ href: null }} />
+      <Tabs.Screen name="new-dispatch" options={{ href: null }} />
+      <Tabs.Screen name="load/[id]" options={{ href: null }} />
+      <Tabs.Screen name="load-out/[id]" options={{ href: null }} />
+      <Tabs.Screen name="stock-detail/[type]" options={{ href: null }} />
+      <Tabs.Screen name="driver-allocation/[id]" options={{ href: null }} />
+
+      {/* Purchase detail screens */}
+      <Tabs.Screen name="purchase/create-load" options={{ href: null }} />
+      <Tabs.Screen name="purchase/trip-type" options={{ href: null }} />
+      <Tabs.Screen name="purchase/start-trip" options={{ href: null }} />
+      <Tabs.Screen name="purchase/trips" options={{ href: null }} />
+      <Tabs.Screen name="purchase/load/[id]" options={{ href: null }} />
+      <Tabs.Screen name="purchase/empty-load/[id]" options={{ href: null }} />
+      <Tabs.Screen name="purchase/end-empty-trip" options={{ href: null }} />
+      <Tabs.Screen name="purchase/select-return-load" options={{ href: null }} />
+      <Tabs.Screen name="purchase/start-return-trip" options={{ href: null }} />
     </Tabs>
   );
 }

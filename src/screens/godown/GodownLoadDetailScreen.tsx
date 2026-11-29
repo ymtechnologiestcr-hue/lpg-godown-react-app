@@ -25,24 +25,48 @@ import {
   WEIGHT,
 } from "../../constants/designSystem";
 import { useDateRange } from "../../context/DateRangeContext";
-import { API_SERVER_ROOT } from "../../services/api";
+import { API_BASE_URL } from "../../services/api";
 import {
   approveStockInLoad,
   getStockInLoadDetail,
 } from "../../services/godownService";
-
-const resolveImageUrl = (value?: string | null) => {
-  if (!value) return null;
-  if (value.startsWith("http://") || value.startsWith("https://")) return value;
-  if (value.startsWith("/")) return `${API_SERVER_ROOT}${value}`;
-  return value;
-};
+import { getCachedAuthToken } from "../../services/storage/appStorageCache";
+import { resolveMediaUrl } from "../../utils/mediaUrl";
 
 const getDownloadFileName = (url: string, fallbackName: string) => {
   const cleanUrl = url.split("?")[0];
   const lastSegment = cleanUrl.split("/").pop();
   if (!lastSegment) return fallbackName;
-  return lastSegment.includes(".") ? lastSegment : fallbackName;
+  if (!lastSegment.includes(".")) return fallbackName;
+
+  try {
+    return decodeURIComponent(lastSegment);
+  } catch {
+    return lastSegment;
+  }
+};
+
+const triggerWebBlobDownload = (blob: Blob, fileName: string) => {
+  const objectUrl = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+
+  anchor.href = objectUrl;
+  anchor.download = fileName;
+  anchor.style.display = "none";
+  document.body.appendChild(anchor);
+  anchor.click();
+  document.body.removeChild(anchor);
+  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+};
+
+const isSupportedInvoiceMimeType = (contentType: string) => {
+  if (!contentType) return true;
+  const normalized = contentType.toLowerCase();
+  return (
+    normalized.startsWith("image/") ||
+    normalized.includes("application/pdf") ||
+    normalized.includes("application/octet-stream")
+  );
 };
 
 export default function GodownLoadDetailScreen() {
@@ -51,6 +75,9 @@ export default function GodownLoadDetailScreen() {
   const [loadData, setLoadData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [approving, setApproving] = useState(false);
+  const [failedInvoicePreviewUrl, setFailedInvoicePreviewUrl] = useState<
+    string | null
+  >(null);
 
   const fetchLoadDetail = useCallback(async () => {
     try {
@@ -71,6 +98,12 @@ export default function GodownLoadDetailScreen() {
   useEffect(() => {
     fetchLoadDetail();
   }, [rangeKey, fetchLoadDetail]);
+
+  const invoiceImageUrl = resolveMediaUrl(loadData?.invoiceImageUrl);
+
+  useEffect(() => {
+    setFailedInvoicePreviewUrl(null);
+  }, [invoiceImageUrl]);
 
   const isTripActive = Boolean(
     loadData?.isTripActive ||
@@ -135,8 +168,6 @@ export default function GodownLoadDetailScreen() {
     );
   }
 
-  const invoiceImageUrl = resolveImageUrl(loadData.invoiceImageUrl);
-
   const handleDownloadInvoice = async () => {
     if (!invoiceImageUrl) {
       Alert.alert("Download unavailable", "Invoice photo is not available.");
@@ -148,27 +179,57 @@ export default function GodownLoadDetailScreen() {
 
     try {
       if (Platform.OS === "web") {
-        const response = await fetch(invoiceImageUrl);
-        const blob = await response.blob();
-        const objectUrl = URL.createObjectURL(blob);
-        const anchor = document.createElement("a");
+        // Prefer direct Vercel Blob fetch when CORS allows it, then fall back to
+        // our authenticated backend attachment proxy so download always succeeds.
+        const token = await getCachedAuthToken();
+        const proxyUrl = `${API_BASE_URL}/upload/download?url=${encodeURIComponent(invoiceImageUrl)}&filename=${encodeURIComponent(fileName)}`;
+        const candidates: Array<{ url: string; init?: RequestInit }> = [
+          { url: invoiceImageUrl },
+          {
+            url: proxyUrl,
+            init: token
+              ? { headers: { Authorization: `Bearer ${token}` } }
+              : undefined,
+          },
+        ];
 
-        anchor.href = objectUrl;
-        anchor.download = fileName;
-        anchor.style.display = "none";
-        document.body.appendChild(anchor);
-        anchor.click();
-        document.body.removeChild(anchor);
-        URL.revokeObjectURL(objectUrl);
-        return;
+        for (const candidate of candidates) {
+          try {
+            const response = await fetch(candidate.url, candidate.init);
+            if (!response.ok) {
+              continue;
+            }
+            const blob = await response.blob();
+            const contentType = response.headers.get("content-type") || "";
+            if (!isSupportedInvoiceMimeType(contentType) || !blob.size) {
+              continue;
+            }
+            triggerWebBlobDownload(blob, fileName);
+            return;
+          } catch {
+            // Try next candidate cleanly.
+          }
+        }
+
+        if (typeof window !== "undefined") {
+          window.open(invoiceImageUrl, "_blank", "noopener,noreferrer");
+          return;
+        }
+        throw new Error("Could not fetch invoice photo for download");
       }
 
-      // Download to app documents directory
-      const localUri = `${FileSystem.documentDirectory ?? ""}${fileName}`;
+      // Download to app documents/cache directory
+      const targetDir = FileSystem.documentDirectory ?? FileSystem.cacheDirectory ?? "";
+      const localUri = `${targetDir}${fileName}`;
       const downloadedFile = await FileSystem.downloadAsync(
         invoiceImageUrl,
         localUri,
       );
+      if (downloadedFile.status < 200 || downloadedFile.status >= 300) {
+        throw new Error(
+          `Invoice download failed with status ${downloadedFile.status}`,
+        );
+      }
 
       // Share the file so user can save it to Downloads or other locations
       await Share.share({
@@ -331,16 +392,25 @@ export default function GodownLoadDetailScreen() {
           </TouchableOpacity>
         </View>
 
-        {invoiceImageUrl ? (
+        {invoiceImageUrl && failedInvoicePreviewUrl !== invoiceImageUrl ? (
           <Image
+            key={invoiceImageUrl}
             source={{ uri: invoiceImageUrl }}
             style={styles.invoiceImage}
+            resizeMode="contain"
+            onError={() => setFailedInvoicePreviewUrl(invoiceImageUrl)}
           />
         ) : (
           <View style={styles.invoiceEmptyBox}>
-            <Ionicons name="image-outline" size={26} color={DS.textSecondary} />
+            <Ionicons
+              name="image-outline"
+              size={26}
+              color={DS.textSecondary}
+            />
             <Text style={styles.invoiceEmptyText}>
-              Invoice photo not uploaded
+              {invoiceImageUrl
+                ? "Invoice photo could not be loaded"
+                : "Invoice photo not uploaded"}
             </Text>
           </View>
         )}

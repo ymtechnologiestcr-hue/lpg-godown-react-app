@@ -8,7 +8,9 @@ import type {
   PurchaseManagerOption,
 } from '../types';
 
+import { Platform } from 'react-native';
 import { getCachedAuthToken } from './storage/appStorageCache';
+import { resolveMediaUrl } from '../utils/mediaUrl';
 
 // Reliable fetch wrapper for FormData uploads on React Native to bypass Axios bugs.
 const fetchUpload = async (url: string, formData: FormData) => {
@@ -36,13 +38,29 @@ const fetchUpload = async (url: string, formData: FormData) => {
 export const uploadEmptyLoadInvoice = async (localUri: string): Promise<string> => {
   const filename = localUri.split('/').pop() ?? 'invoice.jpg';
   const match = /\.(\w+)$/.exec(filename);
-  const mimeType = match ? `image/${match[1]}` : 'image/jpeg';
+  const ext = match?.[1]?.toLowerCase();
+  const mimeType =
+    ext === 'png'
+      ? 'image/png'
+      : ext === 'webp'
+        ? 'image/webp'
+        : 'image/jpeg';
 
   const formData = new FormData();
-  formData.append('file', { uri: localUri, name: filename, type: mimeType } as unknown as Blob);
+  if (Platform.OS === 'web') {
+    const response = await fetch(localUri);
+    const blob = await response.blob();
+    formData.append('file', blob, filename);
+  } else {
+    formData.append('file', { uri: localUri, name: filename, type: mimeType } as unknown as Blob);
+  }
 
   const res = await fetchUpload('/upload/supporting-document', formData);
-  return res.url;
+  const resolvedUrl = resolveMediaUrl(res?.url ?? res?.pathname ?? null);
+  if (!resolvedUrl) {
+    throw new Error('Server did not return a valid document URL');
+  }
+  return resolvedUrl;
 };
 
 export const getPurchaseManagers = (

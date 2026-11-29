@@ -8,6 +8,8 @@ import {
   Alert,
   DeviceEventEmitter,
   Image,
+  KeyboardAvoidingView,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -133,10 +135,16 @@ export default function PurchaseEndEmptyTripScreen() {
   };
 
   return (
-    <ScrollView
+    <KeyboardAvoidingView
       style={styles.screen}
-      contentContainerStyle={styles.scrollContent}
+      behavior={Platform.OS === "ios" ? "padding" : "height"}
     >
+      <ScrollView
+        style={styles.screen}
+        contentContainerStyle={styles.scrollContent}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
       <View style={styles.sheet}>
         <View style={styles.topRow}>
           <TouchableOpacity
@@ -272,6 +280,7 @@ export default function PurchaseEndEmptyTripScreen() {
         </TouchableOpacity>
       </View>
     </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
 

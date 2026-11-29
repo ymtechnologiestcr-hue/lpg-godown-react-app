@@ -250,6 +250,8 @@ export type PurchaseTripSummary = {
     | "COMPLETED"
     | "CANCELLED";
   startKm: number;
+  endKm?: number | null;
+  endOdometerImageUrl?: string | null;
   startedAt: string;
   endedAt?: string | null;
   loadsCount: number;

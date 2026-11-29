@@ -19,7 +19,6 @@ import SettleAmountModal from "../components/ui/SettleAmountModal";
 import UpiPaymentModal from "../components/ui/UpiPaymentModal";
 import { AUTH_USER_KEY } from "../constants/auth";
 import { DS, PALETTE, RADIUS, TYPO, WEIGHT } from "../constants/designSystem";
-import { useDateRange } from "../context/DateRangeContext";
 import api from "../services/api";
 
 type CollectionStatus = "ASSIGNED" | "PENDING" | "SETTLED" | "APPROVED" | null;
@@ -42,6 +41,9 @@ type CollectionSummaryResponse = {
     totalDeliveries: number;
     totalSettled?: number;
     totalPending?: number;
+    totalUnsettled?: number;
+    carriedForward?: number;
+    cashierPendingCarryForward?: number;
   };
   settlements: {
     cashAssigned: CollectionCardData;
@@ -133,6 +135,41 @@ const getPaymentLabel = (method?: string) => {
 
 const TEXT_BLACK = DS.textPrimary;
 
+type CollectionPeriod = "TODAY" | "YESTERDAY" | "WEEK" | "MONTH";
+
+const toLocalIsoDate = (date: Date) => {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+};
+
+const getCollectionPeriodRange = (period: CollectionPeriod) => {
+  const today = new Date();
+  const endDate = toLocalIsoDate(today);
+
+  if (period === "TODAY") {
+    return { startDate: endDate, endDate };
+  }
+
+  if (period === "YESTERDAY") {
+    const yesterday = new Date(today);
+    yesterday.setDate(today.getDate() - 1);
+    const date = toLocalIsoDate(yesterday);
+    return { startDate: date, endDate: date };
+  }
+
+  if (period === "WEEK") {
+    const weekStart = new Date(today);
+    const daysSinceMonday = (today.getDay() + 6) % 7;
+    weekStart.setDate(today.getDate() - daysSinceMonday);
+    return { startDate: toLocalIsoDate(weekStart), endDate };
+  }
+
+  const monthStart = new Date(today.getFullYear(), today.getMonth(), 1);
+  return { startDate: toLocalIsoDate(monthStart), endDate };
+};
+
 function CollectionActionCard({
   type,
   title,
@@ -219,11 +256,11 @@ function CollectionActionCard({
 }
 
 export default function CollectionScreen() {
-  const { range, rangeKey } = useDateRange();
   const [driverId, setDriverId] = useState<number | null>(null);
   const [driverName, setDriverName] = useState("");
 
   const [activeTab, setActiveTab] = useState<"summary" | "history">("summary");
+  const [activePeriod, setActivePeriod] = useState<CollectionPeriod>("TODAY");
 
   const [summaryData, setSummaryData] =
     useState<CollectionSummaryResponse | null>(null);
@@ -266,7 +303,7 @@ export default function CollectionScreen() {
   const fetchCollectionSummary = useCallback(async () => {
     if (!driverId) return;
 
-    const { startDate, endDate } = range;
+    const { startDate, endDate } = getCollectionPeriodRange(activePeriod);
     const response = await api.get(
       `/drivers/${driverId}/collection-summary?startDate=${startDate}&endDate=${endDate}`,
     );
@@ -274,7 +311,7 @@ export default function CollectionScreen() {
     if (response.data?.success) {
       setSummaryData(response.data.data);
     }
-  }, [driverId, range]);
+  }, [driverId, activePeriod]);
 
   const fetchCollectionHistory = useCallback(
     async (page = 1) => {
@@ -328,7 +365,7 @@ export default function CollectionScreen() {
   useFocusEffect(
     useCallback(() => {
       loadScreen();
-    }, [loadScreen, rangeKey]),
+    }, [loadScreen]),
   );
 
   const onRefresh = async () => {
@@ -462,6 +499,13 @@ export default function CollectionScreen() {
     Number(upiAssigned?.amount || 0) +
     Number(onlineAssigned?.amount || 0);
 
+  const collectionPeriodLabel = {
+    TODAY: "TODAY'S",
+    YESTERDAY: "YESTERDAY'S",
+    WEEK: "THIS WEEK",
+    MONTH: "THIS MONTH",
+  }[activePeriod];
+
   const currentFormattedDate = new Date().toLocaleDateString("en-GB", {
     weekday: "short",
     day: "2-digit",
@@ -538,6 +582,35 @@ export default function CollectionScreen() {
           </TouchableOpacity>
         </View>
 
+        {activeTab === "summary" && (
+          <View style={styles.periodTabs}>
+            {([
+              ["TODAY", "Today"],
+              ["YESTERDAY", "Yesterday"],
+              ["WEEK", "This Week"],
+              ["MONTH", "This Month"],
+            ] as const).map(([period, label]) => (
+              <TouchableOpacity
+                key={period}
+                style={[
+                  styles.periodTab,
+                  activePeriod === period && styles.periodTabActive,
+                ]}
+                onPress={() => setActivePeriod(period)}
+              >
+                <Text
+                  style={[
+                    styles.periodTabText,
+                    activePeriod === period && styles.periodTabTextActive,
+                  ]}
+                >
+                  {label}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        )}
+
         {loading ? (
           <ActivityIndicator
             size="large"
@@ -548,7 +621,7 @@ export default function CollectionScreen() {
           <>
             <View style={styles.blueBannerCard}>
               <Text style={styles.blueBannerTitle}>
-                TODAY&apos;S TOTAL COLLECTION
+                {collectionPeriodLabel} TOTAL COLLECTION
               </Text>
               <Text style={styles.blueBannerAmount}>
                 {formatAmount(summaryData?.summary?.totalCollected)}
@@ -567,16 +640,44 @@ export default function CollectionScreen() {
                   </Text>
                 </View>
                 <View style={styles.blueBannerStatCard}>
-                  <Text style={styles.blueBannerStatLabel}>Balance</Text>
+                  <Text style={styles.blueBannerStatLabel}>Unsettled</Text>
                   <Text style={styles.blueBannerStatValue}>
-                    {formatAmount(
-                      (summaryData?.summary?.totalCollected || 0) -
-                        (summaryData?.summary?.totalSettled || 0),
-                    )}
+                    {formatAmount(summaryData?.summary?.totalUnsettled || 0)}
                   </Text>
                 </View>
               </View>
             </View>
+
+            {(
+              Number(summaryData?.summary?.carriedForward || 0) > 0 ||
+              Number(summaryData?.summary?.cashierPendingCarryForward || 0) > 0
+            ) && (
+              <View style={styles.carryForwardNotice}>
+                <Ionicons
+                  name="information-circle-outline"
+                  size={18}
+                  color={DS.primary}
+                />
+                <View style={{ flex: 1 }}>
+                  {Number(summaryData?.summary?.carriedForward || 0) > 0 && (
+                    <Text style={styles.carryForwardText}>
+                      {formatAmount(summaryData?.summary?.carriedForward)} from earlier days is still unsettled.
+                    </Text>
+                  )}
+                  {Number(summaryData?.summary?.cashierPendingCarryForward || 0) > 0 && (
+                    <Text style={styles.carryForwardSubtext}>
+                      {formatAmount(
+                        summaryData?.summary?.cashierPendingCarryForward,
+                      )}{" "}
+                      from earlier days is awaiting cashier approval.
+                    </Text>
+                  )}
+                  <Text style={styles.carryForwardSubtext}>
+                    Settle Amount includes all outstanding days.
+                  </Text>
+                </View>
+              </View>
+            )}
 
             <View style={styles.summaryCardContainer}>
               <Text style={styles.splitAmountsTitle}>Split Amounts</Text>
@@ -1042,6 +1143,61 @@ const styles = StyleSheet.create({
 
   activeTabText: {
     color: TEXT_BLACK,
+  },
+
+  periodTabs: {
+    flexDirection: "row",
+    gap: 8,
+    marginTop: -6,
+    marginBottom: 16,
+  },
+
+  periodTab: {
+    flex: 1,
+    minHeight: 40,
+    borderRadius: RADIUS.pill,
+    borderWidth: 1,
+    borderColor: DS.border,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: DS.white,
+  },
+
+  periodTabActive: {
+    borderColor: DS.primary,
+    backgroundColor: DS.primarySoft,
+  },
+
+  periodTabText: {
+    ...TYPO.b4,
+    color: DS.textSecondary,
+    fontWeight: WEIGHT.semibold,
+  },
+
+  periodTabTextActive: {
+    color: DS.primary,
+  },
+
+  carryForwardNotice: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 10,
+    backgroundColor: DS.primarySoft,
+    borderRadius: RADIUS.lg,
+    padding: 14,
+    marginBottom: 16,
+  },
+
+  carryForwardText: {
+    ...TYPO.b4,
+    color: TEXT_BLACK,
+    fontWeight: WEIGHT.semibold,
+  },
+
+  carryForwardSubtext: {
+    ...TYPO.c2,
+    color: DS.textSecondary,
+    marginTop: 4,
   },
 
   summaryGrid: {

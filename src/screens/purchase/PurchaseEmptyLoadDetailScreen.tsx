@@ -20,7 +20,6 @@ import {
 import AppHeader from '../../components/common/AppHeader';
 import ScreenContainer from '../../components/common/ScreenContainer';
 import { DS, TYPO, EYEBROW, RADIUS, PALETTE, WEIGHT } from '../../constants/designSystem';
-import { API_SERVER_ROOT } from '../../services/api';
 import {
   acceptEmptyCylinderLoad,
   completeEmptyCylinderLoad,
@@ -29,6 +28,7 @@ import {
   uploadEmptyLoadInvoice,
 } from '../../services/emptyCylinderLoadService';
 import type { EmptyCylinderLoadDetail, EmptyCylinderLoadItem } from '../../types';
+import { isLocalUploadUri, resolveMediaUrl } from '../../utils/mediaUrl';
 
 const formatDateTime = (value?: string | null) => {
   if (!value) return '-';
@@ -154,11 +154,15 @@ export default function PurchaseEmptyLoadDetailScreen() {
     try {
       setBusy(true);
 
-      let uploadedUrl: string | null = load?.invoiceUrl ?? null;
+      let uploadedUrl: string | null = resolveMediaUrl(load?.invoiceUrl);
 
       // Upload only if the driver picked a new local image (not an already-hosted URL).
-      if (invoiceUri && !invoiceUri.startsWith('http') && !invoiceUri.startsWith('/uploads')) {
-        uploadedUrl = await uploadEmptyLoadInvoice(invoiceUri);
+      if (isLocalUploadUri(invoiceUri) && invoiceUri) {
+        const nextUrl = await uploadEmptyLoadInvoice(invoiceUri);
+        uploadedUrl = resolveMediaUrl(nextUrl) ?? nextUrl;
+        setInvoiceUri(uploadedUrl);
+      } else if (invoiceUri) {
+        uploadedUrl = resolveMediaUrl(invoiceUri);
       }
 
       await completeEmptyCylinderLoad(id, uploadedUrl);
@@ -199,12 +203,7 @@ export default function PurchaseEmptyLoadDetailScreen() {
   }
 
   const pill = statusColors(load.status);
-  const invoicePreviewUri =
-    invoiceUri && !invoiceUri.startsWith('http') && !invoiceUri.startsWith('/uploads')
-      ? invoiceUri
-      : invoiceUri
-        ? `${API_SERVER_ROOT}${invoiceUri}`
-        : null;
+  const invoicePreviewUri = resolveMediaUrl(invoiceUri);
 
   return (
     <ScreenContainer

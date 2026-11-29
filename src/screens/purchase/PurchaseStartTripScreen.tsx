@@ -9,6 +9,9 @@ import {
   Alert,
   DeviceEventEmitter,
   Image,
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -156,8 +159,16 @@ export default function PurchaseStartTripScreen() {
   }
 
   return (
-    <View style={styles.screen}>
-      <View style={styles.sheet}>
+    <KeyboardAvoidingView
+      style={styles.screen}
+      behavior={Platform.OS === "ios" ? "padding" : "height"}
+    >
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={styles.sheet}>
         <View style={styles.topRow}>
           <TouchableOpacity
             style={styles.backButton}
@@ -235,8 +246,9 @@ export default function PurchaseStartTripScreen() {
             {submitting ? "Starting Trip..." : "Submit & Start Trip"}
           </Text>
         </TouchableOpacity>
-      </View>
-    </View>
+        </View>
+      </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
 
@@ -250,8 +262,12 @@ const styles = StyleSheet.create({
   screen: {
     flex: 1,
     backgroundColor: DS.background,
+  },
+  scrollContent: {
+    flexGrow: 1,
     justifyContent: "center",
     paddingHorizontal: 16,
+    paddingVertical: 24,
   },
   sheet: {
     backgroundColor: DS.card,

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   DeviceEventEmitter,
+  Image,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -140,6 +141,8 @@ export default function PurchaseTripsScreen() {
           ) : filteredTrips.length ? (
             filteredTrips.map((trip) => {
               const pill = statusPillStyle(trip.status);
+              const showEndTripDetails =
+                trip.status === 'APPROVED' || trip.status === 'COMPLETED';
 
               return (
                 <View key={trip.id} style={styles.tripCard}>
@@ -164,6 +167,38 @@ export default function PurchaseTripsScreen() {
                   </View>
 
                   <Text style={styles.tripTime}>{formatTripDateTime(trip.startedAt)}</Text>
+
+                  {showEndTripDetails ? (
+                    <View style={styles.endTripDetails}>
+                      <Text style={styles.endTripLabel}>END TRIP</Text>
+                      <View style={styles.endTripContent}>
+                        <View style={styles.endTripInfo}>
+                          <MetricCell
+                            label="END KM"
+                            value={
+                              trip.endKm == null
+                                ? '—'
+                                : trip.endKm.toLocaleString('en-IN')
+                            }
+                          />
+                          <View style={styles.endTripTimestamp}>
+                            <Text style={styles.metricLabel}>ENDED</Text>
+                            <Text style={styles.endTripTime}>
+                              {trip.endedAt ? formatTripDateTime(trip.endedAt) : '—'}
+                            </Text>
+                          </View>
+                        </View>
+                        {trip.endOdometerImageUrl ? (
+                          <Image
+                            source={{ uri: trip.endOdometerImageUrl }}
+                            style={styles.endOdometerImage}
+                            resizeMode="cover"
+                            accessibilityLabel="End odometer photo"
+                          />
+                        ) : null}
+                      </View>
+                    </View>
+                  ) : null}
                 </View>
               );
             })
@@ -305,6 +340,48 @@ const styles = StyleSheet.create({
     color: DS.textTertiary,
     marginTop: 10,
     marginLeft: 2,
+  },
+  endTripDetails: {
+    marginTop: 12,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: DS.divider,
+  },
+  endTripLabel: {
+    ...EYEBROW,
+    color: DS.textTertiary,
+    fontSize: 9,
+    letterSpacing: 0.6,
+    marginBottom: 8,
+  },
+  endTripContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  endTripInfo: {
+    flex: 1,
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-around',
+  },
+  endTripTimestamp: {
+    alignItems: 'center',
+    flex: 1,
+  },
+  endTripTime: {
+    ...TYPO.c2,
+    color: DS.textPrimary,
+    marginTop: 4,
+    textAlign: 'center',
+  },
+  endOdometerImage: {
+    width: 56,
+    height: 56,
+    borderRadius: RADIUS.sm,
+    backgroundColor: DS.grey100,
   },
   emptyCard: {
     backgroundColor: DS.grey50,

@@ -2,19 +2,22 @@ import { Ionicons } from "@expo/vector-icons";
 import axios from "axios";
 import * as ImagePicker from "expo-image-picker";
 import { router, useLocalSearchParams } from "expo-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
   DeviceEventEmitter,
   Image,
+  Keyboard,
   Modal,
+  Platform,
   RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
+  useWindowDimensions,
   View,
 } from "react-native";
 
@@ -26,7 +29,6 @@ import {
   TYPO,
   WEIGHT,
 } from "../../constants/designSystem";
-import { API_SERVER_ROOT } from "../../services/api";
 import {
   attachPurchaseLoadInvoice,
   cancelPurchaseLoad,
@@ -38,15 +40,9 @@ import {
   uploadSupportingDocument,
 } from "../../services/purchaseService";
 import type { PurchaseLoad } from "../../types";
+import { isLocalUploadUri, resolveMediaUrl } from "../../utils/mediaUrl";
 
 type InvoiceMap = Record<number, string | null>;
-
-const resolveImageUrl = (value?: string | null) => {
-  if (!value) return null;
-  if (value.startsWith("http://") || value.startsWith("https://")) return value;
-  if (value.startsWith("/")) return `${API_SERVER_ROOT}${value}`;
-  return value;
-};
 
 const formatStatusColors = (status: PurchaseLoad["status"]) => {
   if (status === "APPROVED") {
@@ -107,6 +103,26 @@ export default function PurchaseLoadDetailScreen() {
     null,
   );
   const [endOdometerReading, setEndOdometerReading] = useState("");
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+  const { height: windowHeight } = useWindowDimensions();
+  const endTripScrollRef = useRef<ScrollView | null>(null);
+
+  useEffect(() => {
+    const showEvent =
+      Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
+    const hideEvent =
+      Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
+
+    const showSub = Keyboard.addListener(showEvent, (event) => {
+      setKeyboardHeight(event.endCoordinates?.height ?? 0);
+    });
+    const hideSub = Keyboard.addListener(hideEvent, () => setKeyboardHeight(0));
+
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
 
   const submitTripForApproval = async (
     targetTripId: number,
@@ -235,8 +251,9 @@ export default function PurchaseLoadDetailScreen() {
         const next: InvoiceMap = { ...prev };
 
         for (const item of tripLoads) {
-          if (next[item.id] === undefined) {
-            next[item.id] = item.invoiceUrl ?? null;
+          const currentUri = next[item.id];
+          if (currentUri === undefined || !isLocalUploadUri(currentUri)) {
+            next[item.id] = resolveMediaUrl(item.invoiceUrl);
           }
         }
 
@@ -324,15 +341,16 @@ export default function PurchaseLoadDetailScreen() {
     try {
       setSubmittingInvoiceLoadId(loadId);
 
-      let finalInvoiceUrl = invoiceUri;
-      if (
-        invoiceUri &&
-        !invoiceUri.startsWith("http://") &&
-        !invoiceUri.startsWith("https://") &&
-        !invoiceUri.startsWith("/uploads/")
-      ) {
+      let finalInvoiceUrl = resolveMediaUrl(invoiceUri);
+      if (isLocalUploadUri(invoiceUri) && invoiceUri) {
         try {
-          finalInvoiceUrl = await uploadSupportingDocument(invoiceUri);
+          const uploadedUrl = await uploadSupportingDocument(invoiceUri);
+          finalInvoiceUrl = resolveMediaUrl(uploadedUrl) ?? uploadedUrl;
+          // Persist the current hosted image URL immediately in local state.
+          setInvoiceUris((prev) => ({
+            ...prev,
+            [loadId]: finalInvoiceUrl,
+          }));
         } catch (uploadError) {
           console.log("Invoice image upload failed:", uploadError);
           Alert.alert(
@@ -345,7 +363,7 @@ export default function PurchaseLoadDetailScreen() {
 
       // If user picked a new image use GALLERY, otherwise reuse existing source
       const source =
-        finalInvoiceUrl && finalInvoiceUrl !== load.invoiceUrl
+        finalInvoiceUrl && finalInvoiceUrl !== resolveMediaUrl(load.invoiceUrl)
           ? "GALLERY"
           : (load.invoiceSource ?? null);
 
@@ -357,19 +375,33 @@ export default function PurchaseLoadDetailScreen() {
           : null,
       });
 
+      const savedInvoiceUrl = resolveMediaUrl(
+        updatedLoad?.invoiceUrl ?? finalInvoiceUrl,
+      );
+
+      setInvoiceUris((prev) => ({
+        ...prev,
+        [loadId]: savedInvoiceUrl,
+      }));
+
       setLoads((prev) =>
         prev.map((item) => {
           if (item.id === loadId) {
             return (
-              updatedLoad || {
-                ...item,
-                status: "PENDING",
-                invoiceUrl: finalInvoiceUrl,
-                invoiceSource: finalInvoiceUrl
-                  ? (source as "CAMERA" | "GALLERY" | null)
-                  : null,
-                invoiceNumber: invoiceNumbers[loadId] || null,
-              }
+              updatedLoad
+                ? {
+                    ...updatedLoad,
+                    invoiceUrl: savedInvoiceUrl,
+                  }
+                : {
+                    ...item,
+                    status: "PENDING",
+                    invoiceUrl: savedInvoiceUrl,
+                    invoiceSource: savedInvoiceUrl
+                      ? (source as "CAMERA" | "GALLERY" | null)
+                      : null,
+                    invoiceNumber: invoiceNumbers[loadId] || null,
+                  }
             );
           }
           return item;
@@ -521,6 +553,8 @@ export default function PurchaseLoadDetailScreen() {
       <ScrollView
         style={styles.content}
         contentContainerStyle={styles.contentBody}
+        keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -548,7 +582,7 @@ export default function PurchaseLoadDetailScreen() {
           </TouchableOpacity>
         </View>
         {loads.map((load) => {
-          const invoiceUri = resolveImageUrl(
+          const invoiceUri = resolveMediaUrl(
             invoiceUris[load.id] ?? load.invoiceUrl ?? null,
           );
           const canSubmitInvoice =
@@ -769,7 +803,15 @@ export default function PurchaseLoadDetailScreen() {
         onRequestClose={() => setEndTripModalVisible(false)}
       >
         <View style={styles.modalBackdrop}>
-          <View style={styles.modalSheet}>
+          <View
+            style={[
+              styles.modalSheet,
+              {
+                marginBottom: keyboardHeight,
+                maxHeight: Math.max(280, windowHeight - keyboardHeight - 40),
+              },
+            ]}
+          >
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>End Trip</Text>
               <TouchableOpacity onPress={() => setEndTripModalVisible(false)}>
@@ -777,83 +819,95 @@ export default function PurchaseLoadDetailScreen() {
               </TouchableOpacity>
             </View>
 
-            <Text style={styles.modalLabel}>LATEST ODOMETER PHOTO</Text>
-
-            <View style={styles.endImagePreviewBox}>
-              {endOdometerImageUri ? (
-                <Image
-                  source={{ uri: endOdometerImageUri }}
-                  style={styles.endImagePreview}
-                />
-              ) : (
-                <View style={styles.endImagePlaceholder}>
-                  <Ionicons
-                    name="speedometer-outline"
-                    size={24}
-                    color={DS.textTertiary}
-                  />
-                  <Text style={styles.endImagePlaceholderText}>
-                    ATTACH END ODOMETER PHOTO
-                  </Text>
-                </View>
-              )}
-            </View>
-
-            <View style={styles.modalActionRow}>
-              <TouchableOpacity
-                style={styles.modalSecondaryButton}
-                onPress={() => handlePickTripEndImage("camera")}
-              >
-                <Ionicons
-                  name="camera-outline"
-                  size={16}
-                  color={DS.textPrimary}
-                />
-                <Text style={styles.modalSecondaryText}>Camera</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={styles.modalSecondaryButton}
-                onPress={() => handlePickTripEndImage("gallery")}
-              >
-                <Ionicons
-                  name="images-outline"
-                  size={16}
-                  color={DS.textPrimary}
-                />
-                <Text style={styles.modalSecondaryText}>Gallery</Text>
-              </TouchableOpacity>
-            </View>
-
-            <Text style={styles.modalLabel}>END ODOMETER READING (KM)</Text>
-            <TextInput
-              value={endOdometerReading}
-              onChangeText={setEndOdometerReading}
-              keyboardType="number-pad"
-              placeholder="Enter end KM"
-              placeholderTextColor="#9CA3AF"
-              style={styles.odometerInput}
-            />
-
-            <TouchableOpacity
-              activeOpacity={0.88}
-              style={[
-                styles.modalPrimaryButton,
-                !endOdometerImageUri || !endOdometerReading || submittingTrip
-                  ? styles.modalPrimaryButtonDisabled
-                  : null,
-              ]}
-              disabled={
-                !endOdometerImageUri || !endOdometerReading || submittingTrip
-              }
-              onPress={handleConfirmTripSubmit}
+            <ScrollView
+              ref={endTripScrollRef}
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={styles.modalScrollContent}
             >
-              <Text style={styles.modalPrimaryText}>
-                {submittingTrip
-                  ? "Submitting Trip..."
-                  : "Submit Trip for Approval"}
-              </Text>
-            </TouchableOpacity>
+              <Text style={styles.modalLabel}>LATEST ODOMETER PHOTO</Text>
+
+              <View style={styles.endImagePreviewBox}>
+                {endOdometerImageUri ? (
+                  <Image
+                    source={{ uri: endOdometerImageUri }}
+                    style={styles.endImagePreview}
+                  />
+                ) : (
+                  <View style={styles.endImagePlaceholder}>
+                    <Ionicons
+                      name="speedometer-outline"
+                      size={24}
+                      color={DS.textTertiary}
+                    />
+                    <Text style={styles.endImagePlaceholderText}>
+                      ATTACH END ODOMETER PHOTO
+                    </Text>
+                  </View>
+                )}
+              </View>
+
+              <View style={styles.modalActionRow}>
+                <TouchableOpacity
+                  style={styles.modalSecondaryButton}
+                  onPress={() => handlePickTripEndImage("camera")}
+                >
+                  <Ionicons
+                    name="camera-outline"
+                    size={16}
+                    color={DS.textPrimary}
+                  />
+                  <Text style={styles.modalSecondaryText}>Camera</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.modalSecondaryButton}
+                  onPress={() => handlePickTripEndImage("gallery")}
+                >
+                  <Ionicons
+                    name="images-outline"
+                    size={16}
+                    color={DS.textPrimary}
+                  />
+                  <Text style={styles.modalSecondaryText}>Gallery</Text>
+                </TouchableOpacity>
+              </View>
+
+              <Text style={styles.modalLabel}>END ODOMETER READING (KM)</Text>
+              <TextInput
+                value={endOdometerReading}
+                onChangeText={setEndOdometerReading}
+                keyboardType="number-pad"
+                placeholder="Enter end KM"
+                placeholderTextColor="#9CA3AF"
+                style={styles.odometerInput}
+                onFocus={() => {
+                  setTimeout(() => {
+                    endTripScrollRef.current?.scrollToEnd({ animated: true });
+                  }, 120);
+                }}
+              />
+
+              <TouchableOpacity
+                activeOpacity={0.88}
+                style={[
+                  styles.modalPrimaryButton,
+                  !endOdometerImageUri || !endOdometerReading || submittingTrip
+                    ? styles.modalPrimaryButtonDisabled
+                    : null,
+                ]}
+                disabled={
+                  !endOdometerImageUri || !endOdometerReading || submittingTrip
+                }
+                onPress={handleConfirmTripSubmit}
+              >
+                <Text style={styles.modalPrimaryText}>
+                  {submittingTrip
+                    ? "Submitting Trip..."
+                    : "Submit Trip for Approval"}
+                </Text>
+              </TouchableOpacity>
+            </ScrollView>
           </View>
         </View>
       </Modal>
@@ -1203,8 +1257,12 @@ const styles = StyleSheet.create({
     backgroundColor: DS.card,
     borderTopLeftRadius: RADIUS.xxl,
     borderTopRightRadius: RADIUS.xxl,
-    padding: 16,
-    paddingBottom: 28,
+    paddingTop: 16,
+    paddingHorizontal: 16,
+    paddingBottom: 20,
+  },
+  modalScrollContent: {
+    paddingBottom: 8,
   },
   modalHeader: {
     flexDirection: "row",

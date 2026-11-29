@@ -26,6 +26,7 @@ import {
   uploadSupportingDocument,
 } from '../../services/purchaseService';
 import type { PurchaseExpense, PurchaseTripOverview } from '../../types';
+import { resolveMediaUrl } from '../../utils/mediaUrl';
 
 const expenseCategories = [
   'Diesel',
@@ -176,7 +177,9 @@ export default function PurchaseExpensesScreen() {
       let uploadedBillUrl: string | null = null;
       if (billUri) {
         try {
-          uploadedBillUrl = await uploadSupportingDocument(billUri);
+          const uploaded = await uploadSupportingDocument(billUri);
+          uploadedBillUrl = resolveMediaUrl(uploaded) ?? uploaded;
+          setBillUri(uploadedBillUrl);
         } catch (uploadError) {
           console.log('Upload expense bill error:', uploadError);
           Alert.alert('Upload failed', 'Could not upload the bill image. Please try again.');

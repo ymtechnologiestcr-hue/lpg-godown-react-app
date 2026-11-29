@@ -12,6 +12,7 @@ import { fetchCachedQuery } from "./queryClient";
 
 import { Platform } from "react-native";
 import { getCachedAuthToken } from "./storage/appStorageCache";
+import { isLocalUploadUri, resolveMediaUrl } from "../utils/mediaUrl";
 
 // Reliable fetch wrapper for FormData uploads on React Native to bypass Axios bugs.
 const fetchUpload = async (url: string, formData: FormData) => {
@@ -44,8 +45,13 @@ export const uploadSupportingDocument = async (
   localUri: string,
 ): Promise<string> => {
   const filename = localUri.split("/").pop() ?? "document.jpg";
-  const match = /\.(\w+)$/.exec(filename);
-  const mimeType = match ? `image/${match[1]}` : "image/jpeg";
+  const extension = /\.([\w]+)$/.exec(filename)?.[1]?.toLowerCase();
+  const mimeType =
+    extension === "png"
+      ? "image/png"
+      : extension === "webp"
+        ? "image/webp"
+        : "image/jpeg";
 
   const formData = new FormData();
 
@@ -64,7 +70,11 @@ export const uploadSupportingDocument = async (
   }
 
   const res = await fetchUpload("/upload/supporting-document", formData);
-  return res.url;
+  const resolvedUrl = resolveMediaUrl(res?.url ?? res?.pathname ?? null);
+  if (!resolvedUrl) {
+    throw new Error("Server did not return a valid document URL");
+  }
+  return resolvedUrl;
 };
 
 export const startEmptyCylinderTrip = async (payload: {
@@ -197,19 +207,26 @@ export const submitPurchaseTrip = async (payload: {
     } as any);
   }
 
-  // Optional Invoice photo (Field name: "invoice")
+  // Optional Invoice photo (Field name: "invoice" for local picks, "invoiceUrl" for already-uploaded URLs)
   if (payload.invoiceUri) {
-    const invFilename = payload.invoiceUri.split("/").pop() ?? "invoice.jpg";
-    if (Platform.OS === "web") {
-      const response = await fetch(payload.invoiceUri);
-      const blob = await response.blob();
-      formData.append("invoice", blob, invFilename);
+    if (isLocalUploadUri(payload.invoiceUri)) {
+      const invFilename = payload.invoiceUri.split("/").pop() ?? "invoice.jpg";
+      if (Platform.OS === "web") {
+        const response = await fetch(payload.invoiceUri);
+        const blob = await response.blob();
+        formData.append("invoice", blob, invFilename);
+      } else {
+        formData.append("invoice", {
+          uri: payload.invoiceUri,
+          name: invFilename,
+          type: "image/jpeg",
+        } as any);
+      }
     } else {
-      formData.append("invoice", {
-        uri: payload.invoiceUri,
-        name: invFilename,
-        type: "image/jpeg",
-      } as any);
+      const resolvedInvoice = resolveMediaUrl(payload.invoiceUri);
+      if (resolvedInvoice) {
+        formData.append("invoiceUrl", resolvedInvoice);
+      }
     }
   }
 
