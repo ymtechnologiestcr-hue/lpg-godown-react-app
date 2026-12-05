@@ -90,6 +90,24 @@ export const getDeliveryDrivers = async (
   return res.data.data;
 };
 
+export type DriverInHandStockRow = {
+  driverId: number;
+  driverName: string;
+  productId: number;
+  productName: string;
+  productType: string;
+  allocatedQty: number;
+  deliveredQty: number;
+  emptyReturnedQty: number;
+  defectiveReturnedQty: number;
+  inHandQty: number;
+};
+
+export const getDriverInHandStock = async (): Promise<DriverInHandStockRow[]> => {
+  const res = await api.get('/godown/delivery-drivers/in-hand-stock');
+  return Array.isArray(res.data?.data) ? res.data.data : [];
+};
+
 export const getDriverDayWiseSummary = async (driverId: number) => {
   const res = await api.get(`/godown/drivers/${driverId}/day-wise-summary`);
   return res.data.data;

@@ -86,6 +86,9 @@ export default function DeliveryDetailsScreen() {
                     <InfoRow label="Cylinder Type" value={data.sales.cylinderType} />
                     <InfoRow label="Quantity" value={String(data.sales.quantity)} />
                     <InfoRow label="Unit Price" value={`₹${data.sales.unitPrice}`} />
+                    {Number(data.sales.transportationCharge || 0) > 0 && (
+                        <InfoRow label="Transportation Charges" value={`₹${data.sales.transportationCharge}`} />
+                    )}
                     <InfoRow label="Total" value={`₹${data.sales.total}`} />
                 </InfoCard>
 

@@ -101,6 +101,7 @@ class DeliveryCacheManager {
             status: "Delivered",
             showMarkDelivered: false,
             paymentMode: action.payload?.payment_method || original.paymentMode,
+            totalAmount: Number(action.metadata.amount ?? original.totalAmount),
             deliveredAt: action.metadata.createdAt || new Date().toISOString(),
             isOfflineQueued: true,
           };
@@ -173,6 +174,7 @@ class DeliveryCacheManager {
       status: "Delivered",
       showMarkDelivered: false,
       paymentMode: payload.payment_method,
+      totalAmount: item.totalAmount,
       deliveredAt: new Date().toISOString(),
       isOfflineQueued: true,
     };

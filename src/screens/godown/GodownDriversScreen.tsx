@@ -88,6 +88,21 @@ export default function GodownDriversScreen() {
           })}
         </View>
 
+        <TouchableOpacity
+          activeOpacity={0.85}
+          style={styles.reportButton}
+          onPress={() => router.push('/driver-in-hand-stock' as any)}
+        >
+          <View style={styles.reportIcon}>
+            <Ionicons name="file-tray-stacked-outline" size={21} color={DS.primary} />
+          </View>
+          <View style={styles.reportCopy}>
+            <Text style={styles.reportTitle}>Item-wise In-Hand Stock</Text>
+            <Text style={styles.reportHint}>See each agent’s current cylinder stock</Text>
+          </View>
+          <Ionicons name="chevron-forward" size={20} color={DS.textSecondary} />
+        </TouchableOpacity>
+
         <Text style={styles.sectionTitle}>Delivery Drivers</Text>
 
         {loading ? (
@@ -184,6 +199,28 @@ export default function GodownDriversScreen() {
 
 const styles = StyleSheet.create({
   content: { padding: 16 },
+  reportButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: DS.primarySoft,
+    borderColor: DS.primarySoftBorder,
+    borderWidth: 1,
+    borderRadius: RADIUS.lg,
+    padding: 14,
+    marginBottom: 20,
+  },
+  reportIcon: {
+    width: 42,
+    height: 42,
+    borderRadius: RADIUS.md,
+    backgroundColor: DS.white,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 12,
+  },
+  reportCopy: { flex: 1 },
+  reportTitle: { ...TYPO.b3, color: DS.textPrimary },
+  reportHint: { ...TYPO.c1, color: DS.textSecondary, marginTop: 3 },
   loaderBox: { height: 300, alignItems: "center", justifyContent: "center" },
   filterRow: { flexDirection: "row", gap: 10, marginBottom: 16 },
   filterButton: {

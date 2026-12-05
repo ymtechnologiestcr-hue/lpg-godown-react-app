@@ -28,6 +28,7 @@ export interface OfflineAction {
     customerName?: string;
     saleId?: number;
     amount?: number;
+    transportationCharge?: number;
     emptyCylinderQty?: number;
     quantity?: number;
     createdAt: string;

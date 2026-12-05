@@ -155,6 +155,7 @@ export default function DeliveriesScreen() {
     "CASH" | "UPI" | "ONLINE" | "CREDIT"
   >("CASH");
   const [saleAmount, setSaleAmount] = useState("950");
+  const [transportationCharge, setTransportationCharge] = useState("");
   const [emptyCylinderQty, setEmptyCylinderQty] = useState(1);
   const [saleQty, setSaleQty] = useState(1);
   const [otp, setOtp] = useState("");
@@ -461,6 +462,7 @@ export default function DeliveriesScreen() {
   const resetCreateSaleForm = () => {
     setSalePaymentMethod("CASH");
     setSaleAmount("950");
+    setTransportationCharge("");
     setEmptyCylinderQty(1);
     setSaleQty(1);
     setOtp("");
@@ -728,6 +730,7 @@ export default function DeliveriesScreen() {
   const handleBatchSelect = (batch: BatchItem) => {
     setSelectedBatch(batch);
     setSaleAmount(String(batch.productPrice || 0));
+    setTransportationCharge("");
     setPendingCreateSaleOpen(true);
     setBatchModalVisible(false);
   };
@@ -1002,7 +1005,9 @@ export default function DeliveriesScreen() {
         emptyCylinderQty > 0 ? "DELIVERED" : "PENDING";
 
       const unitPrice = Number(selectedBatch.productPrice || 0);
-      const totalAmount = unitPrice * orderedQty;
+      const baseAmount = unitPrice > 0 ? unitPrice * orderedQty : Number(saleAmount || 0);
+      const transportationChargeAmount = Number(transportationCharge || 0);
+      const totalAmount = baseAmount + transportationChargeAmount;
       const salePayload = {
         client_tx_id: clientTxId,
         driver_id: activeDriverId,
@@ -1016,7 +1021,8 @@ export default function DeliveriesScreen() {
         quantity: orderedQty,
 
         payment_method: salePaymentMethod,
-        amount: totalAmount,
+        amount: baseAmount,
+        transportation_charge: transportationChargeAmount,
 
         empty_cylinder_collected: emptyCylinderQty > 0,
         delivered_qty: orderedQty,
@@ -1046,6 +1052,7 @@ export default function DeliveriesScreen() {
             customerName: foundCustomer.name,
             saleId: tempSaleId,
             amount: totalAmount,
+            transportationCharge: transportationChargeAmount,
             quantity: orderedQty,
             emptyCylinderQty: Number(emptyCylinderQty || 0),
             createdAt: new Date().toISOString(),
@@ -1078,6 +1085,7 @@ export default function DeliveriesScreen() {
               customerName: foundCustomer.name,
               saleId: tempSaleId,
               amount: totalAmount,
+              transportationCharge: transportationChargeAmount,
               quantity: orderedQty,
               emptyCylinderQty: Number(emptyCylinderQty || 0),
               createdAt: new Date().toISOString(),
@@ -1145,7 +1153,9 @@ export default function DeliveriesScreen() {
           const orderedQty =
             selectedBatch.productType === "COMMERCIAL" ? saleQty : 1;
           const unitPrice = Number(selectedBatch.productPrice || 0);
-          const totalAmount = unitPrice * orderedQty;
+          const baseAmount = unitPrice > 0 ? unitPrice * orderedQty : Number(saleAmount || 0);
+          const transportationChargeAmount = Number(transportationCharge || 0);
+          const totalAmount = baseAmount + transportationChargeAmount;
           const tempSaleId = -Date.now();
 
           await offlineQueue.enqueue({
@@ -1166,7 +1176,8 @@ export default function DeliveriesScreen() {
               product_id: selectedBatch.productId,
               quantity: orderedQty,
               payment_method: salePaymentMethod,
-              amount: totalAmount,
+              amount: baseAmount,
+              transportation_charge: transportationChargeAmount,
               empty_cylinder_collected: emptyCylinderQty > 0,
               delivered_qty: orderedQty,
               empty_cylinder_qty: Number(emptyCylinderQty || 0),
@@ -1183,6 +1194,7 @@ export default function DeliveriesScreen() {
               customerName: foundCustomer.name,
               saleId: tempSaleId,
               amount: totalAmount,
+              transportationCharge: transportationChargeAmount,
               quantity: orderedQty,
               emptyCylinderQty: Number(emptyCylinderQty || 0),
               createdAt: new Date().toISOString(),
@@ -1586,6 +1598,7 @@ export default function DeliveriesScreen() {
         batch={selectedBatch}
         paymentMethod={salePaymentMethod}
         amount={saleAmount}
+        transportationCharge={transportationCharge}
         emptyCylinderQty={emptyCylinderQty}
         saleQty={saleQty}
         otp={otp}
@@ -1593,6 +1606,7 @@ export default function DeliveriesScreen() {
         onClose={() => setCreateSaleVisible(false)}
         onPaymentMethodChange={setSalePaymentMethod}
         onAmountChange={setSaleAmount}
+        onTransportationChargeChange={setTransportationCharge}
         onEmptyMinus={() =>
           setEmptyCylinderQty((prev) => Math.max(0, prev - 1))
         }
@@ -2325,6 +2339,7 @@ function ConfirmNewSaleModal({
   batch,
   paymentMethod,
   amount,
+  transportationCharge,
   emptyCylinderQty,
   saleQty,
   otp,
@@ -2332,6 +2347,7 @@ function ConfirmNewSaleModal({
   onClose,
   onPaymentMethodChange,
   onAmountChange,
+  onTransportationChargeChange,
   onEmptyMinus,
   onEmptyPlus,
   onSaleQtyMinus,
@@ -2345,6 +2361,7 @@ function ConfirmNewSaleModal({
   batch: BatchItem | null;
   paymentMethod: "CASH" | "UPI" | "ONLINE" | "CREDIT";
   amount: string;
+  transportationCharge: string;
   emptyCylinderQty: number;
   saleQty: number;
   otp: string;
@@ -2352,6 +2369,7 @@ function ConfirmNewSaleModal({
   onClose: () => void;
   onPaymentMethodChange: (value: "CASH" | "UPI" | "ONLINE" | "CREDIT") => void;
   onAmountChange: (value: string) => void;
+  onTransportationChargeChange: (value: string) => void;
   onEmptyMinus: () => void;
   onEmptyPlus: () => void;
   onSaleQtyMinus: () => void;
@@ -2362,6 +2380,11 @@ function ConfirmNewSaleModal({
 }) {
   const orderedQty = batch?.productType === "COMMERCIAL" ? saleQty : 1;
   const isDomesticBatch = batch?.productType !== "COMMERCIAL";
+  const baseAmount = Number(amount) > 0
+    ? Number(amount)
+    : Number(batch?.productPrice || 0) * orderedQty;
+  const chargeAmount = Number(transportationCharge) || 0;
+  const totalAmount = baseAmount + chargeAmount;
   // Equality with the sold quantity is enforced only for DOMESTIC deliveries.
   const emptyMismatch = isDomesticBatch && emptyCylinderQty !== orderedQty;
 
@@ -2475,6 +2498,27 @@ function ConfirmNewSaleModal({
                 editable={false}
                 onChangeText={onAmountChange}
               />
+
+              <Text style={styles.inputLabel}>Transportation Charge (₹) · Optional</Text>
+              <TextInput
+                style={styles.amountInput}
+                keyboardType="decimal-pad"
+                value={transportationCharge}
+                onChangeText={(value) => {
+                  const sanitized = value.replace(/[^0-9.]/g, "");
+                  const [whole, ...fraction] = sanitized.split(".");
+                  onTransportationChargeChange(
+                    fraction.length ? `${whole}.${fraction.join("").slice(0, 2)}` : whole,
+                  );
+                }}
+                placeholder="0"
+                placeholderTextColor={DS.textTertiary}
+                accessibilityLabel="Optional transportation charge in rupees"
+              />
+              <View style={styles.saleTotalRow}>
+                <Text style={styles.saleTotalLabel}>Total Amount (₹)</Text>
+                <Text style={styles.saleTotalValue}>{totalAmount.toFixed(2)}</Text>
+              </View>
 
               {batch?.productType === "COMMERCIAL" && (
                 <>
@@ -3194,6 +3238,23 @@ const styles = StyleSheet.create({
     color: DS.textPrimary,
     marginBottom: 24,
     padding: 16,
+  },
+  saleTotalRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    paddingHorizontal: 2,
+    marginTop: -12,
+    marginBottom: 24,
+  },
+  saleTotalLabel: {
+    ...TYPO.s1,
+    color: DS.textPrimary,
+  },
+  saleTotalValue: {
+    ...TYPO.s1,
+    color: DS.primary,
+    fontWeight: "700",
   },
   emptyCounterRow: {
     flexDirection: "row",

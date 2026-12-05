@@ -25,6 +25,7 @@ export type DriverDeliveryItem = {
   rawStatus: "PENDING" | "ASSIGNED" | "DELIVERED" | "CANCELLED";
   status: "Pending" | "Delivered" | "Cancelled";
   totalAmount: number;
+  transportationCharge?: number;
   createdAt: string;
   deliveredAt?: string | null;
   paymentMode?: string;

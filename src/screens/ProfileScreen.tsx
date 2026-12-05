@@ -42,6 +42,8 @@ type DriverProfileDelivery = {
   deliveredAt: string;
 };
 
+type DeliveryPaymentMethod = "CASH" | "UPI" | "ONLINE" | "CREDIT";
+
 type DriverProfileDay = {
   date: string;
   totalAmount: number;
@@ -188,6 +190,11 @@ export default function ProfileScreen({ onRoleChange }: ProfileScreenProps) {
     null,
   );
   const [cancelLoading, setCancelLoading] = useState(false);
+  const [selectedDelivery, setSelectedDelivery] =
+    useState<DriverProfileDelivery | null>(null);
+  const [selectedPaymentMethod, setSelectedPaymentMethod] =
+    useState<DeliveryPaymentMethod | null>(null);
+  const [paymentModeLoading, setPaymentModeLoading] = useState(false);
 
   const fetchProfileHistory = useCallback(
     async (pageNumber = 1) => {
@@ -353,6 +360,60 @@ export default function ProfileScreen({ onRoleChange }: ProfileScreenProps) {
       console.error("cancelBooking error:", err?.response?.data || err.message);
     } finally {
       setCancelLoading(false);
+    }
+  };
+
+  const openPaymentModePicker = (delivery: DriverProfileDelivery) => {
+    const currentMethod = delivery.paymentMode.toUpperCase();
+    setSelectedDelivery(delivery);
+    setSelectedPaymentMethod(
+      currentMethod === "CARD"
+        ? "ONLINE"
+        : (["CASH", "UPI", "ONLINE", "CREDIT"].includes(currentMethod)
+          ? currentMethod as DeliveryPaymentMethod
+          : null),
+    );
+  };
+
+  const closePaymentModePicker = () => {
+    if (paymentModeLoading) return;
+    setSelectedDelivery(null);
+    setSelectedPaymentMethod(null);
+  };
+
+  const correctPaymentMode = async () => {
+    if (!selectedDelivery || !selectedPaymentMethod || !driverId) return;
+
+    const currentMethod = selectedDelivery.paymentMode.toUpperCase() === "CARD"
+      ? "ONLINE"
+      : selectedDelivery.paymentMode.toUpperCase();
+    if (currentMethod === selectedPaymentMethod) {
+      closePaymentModePicker();
+      return;
+    }
+
+    try {
+      setPaymentModeLoading(true);
+      const response = await api.put(
+        `/drivers/${driverId}/sales/${selectedDelivery.saleId}/payment-mode`,
+        { payment_method: selectedPaymentMethod },
+      );
+
+      if (!response.data?.success) {
+        throw new Error(response.data?.message || "Failed to correct payment mode");
+      }
+
+      setSelectedDelivery(null);
+      setSelectedPaymentMethod(null);
+      await fetchProfileHistory(page);
+      showToast("Payment mode corrected", "success");
+    } catch (err: any) {
+      Alert.alert(
+        "Unable to correct payment mode",
+        err?.response?.data?.message || err?.message || "Please try again.",
+      );
+    } finally {
+      setPaymentModeLoading(false);
     }
   };
 
@@ -558,6 +619,9 @@ export default function ProfileScreen({ onRoleChange }: ProfileScreenProps) {
             </TouchableOpacity>
 
             <Text style={styles.sectionTitle}>DELIVERY HISTORY</Text>
+            <Text style={styles.deliveryHistoryHint}>
+              Tap a delivery to correct its payment mode
+            </Text>
 
             {data?.items?.length ? (
               data.items.map((dayItem, index) => (
@@ -589,7 +653,14 @@ export default function ProfileScreen({ onRoleChange }: ProfileScreenProps) {
                     const isCommercial = item.cylinderType === "COMMERCIAL";
 
                     return (
-                      <View key={item.saleId} style={styles.deliveryRow}>
+                      <TouchableOpacity
+                        key={item.saleId}
+                        activeOpacity={0.8}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Correct payment mode for ${item.customerName}`}
+                        style={styles.deliveryRow}
+                        onPress={() => openPaymentModePicker(item)}
+                      >
                         <View style={styles.rowLeft}>
                           <View
                             style={[
@@ -663,7 +734,7 @@ export default function ProfileScreen({ onRoleChange }: ProfileScreenProps) {
                             </Text>
                           </View>
                         </View>
-                      </View>
+                      </TouchableOpacity>
                     );
                   })}
                 </View>
@@ -715,6 +786,67 @@ export default function ProfileScreen({ onRoleChange }: ProfileScreenProps) {
           </>
         )}
       </View>
+
+      <Modal
+        transparent
+        visible={Boolean(selectedDelivery)}
+        animationType="fade"
+        onRequestClose={closePaymentModePicker}
+      >
+        <View style={styles.paymentModeOverlay}>
+          <View style={styles.paymentModeModal}>
+            <View style={styles.paymentModeHeader}>
+              <Text style={styles.paymentModeTitle}>Correct Payment Mode</Text>
+              <TouchableOpacity
+                disabled={paymentModeLoading}
+                onPress={closePaymentModePicker}
+                accessibilityLabel="Close payment mode correction"
+              >
+                <Ionicons name="close" size={24} color={DS.textSecondary} />
+              </TouchableOpacity>
+            </View>
+            <Text style={styles.paymentModeDescription}>
+              {selectedDelivery?.customerName} · ₹{selectedDelivery?.totalAmount}
+              {"\n"}Only the payment mode can be changed.
+            </Text>
+            {(["CASH", "UPI", "ONLINE", "CREDIT"] as DeliveryPaymentMethod[]).map((method) => {
+              const deliveryMethod = selectedDelivery?.paymentMode.toUpperCase() === "CARD"
+                ? "ONLINE"
+                : selectedDelivery?.paymentMode.toUpperCase();
+              const active = selectedPaymentMethod === method;
+              return (
+                <TouchableOpacity
+                  key={method}
+                  disabled={paymentModeLoading}
+                  style={[styles.paymentModeOption, active && styles.paymentModeOptionActive]}
+                  onPress={() => setSelectedPaymentMethod(method)}
+                >
+                  <Text style={[styles.paymentModeOptionText, active && styles.paymentModeOptionTextActive]}>
+                    {getPaymentLabel(method)}
+                    {active ? (method === deliveryMethod ? " · Current" : " · Selected") : ""}
+                  </Text>
+                  {active ? <Ionicons name="checkmark-circle" size={20} color={DS.primary} /> : null}
+                </TouchableOpacity>
+              );
+            })}
+            {paymentModeLoading ? (
+              <ActivityIndicator style={styles.paymentModeSpinner} color={DS.primary} />
+            ) : null}
+            <TouchableOpacity
+              disabled={paymentModeLoading || !selectedPaymentMethod}
+              style={[
+                styles.paymentModeConfirmButton,
+                (paymentModeLoading || !selectedPaymentMethod) && styles.paymentModeConfirmDisabled,
+              ]}
+              onPress={correctPaymentMode}
+            >
+              <Text style={styles.paymentModeConfirmText}>
+                {paymentModeLoading ? "Saving…" : "Confirm Correction"}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
     </ScreenContainer>
   );
 }
@@ -998,6 +1130,13 @@ const styles = StyleSheet.create({
   sectionTitle: {
     ...EYEBROW,
     color: DS.textTertiary,
+    marginBottom: 12,
+  },
+
+  deliveryHistoryHint: {
+    ...TYPO.c2,
+    color: DS.textSecondary,
+    marginTop: -6,
     marginBottom: 12,
   },
 
@@ -1419,6 +1558,86 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: "rgba(11,13,18,0.55)",
     justifyContent: "center",
+  },
+
+  paymentModeOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(11,13,18,0.55)",
+    justifyContent: "center",
+    padding: 20,
+  },
+
+  paymentModeModal: {
+    backgroundColor: DS.card,
+    borderRadius: RADIUS.lg,
+    padding: 20,
+  },
+
+  paymentModeHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+
+  paymentModeTitle: {
+    ...TYPO.h5,
+    color: DS.textPrimary,
+  },
+
+  paymentModeDescription: {
+    ...TYPO.b3,
+    color: DS.textSecondary,
+    marginTop: 10,
+    marginBottom: 14,
+    lineHeight: 21,
+  },
+
+  paymentModeOption: {
+    minHeight: 48,
+    borderWidth: 1,
+    borderColor: DS.border,
+    borderRadius: RADIUS.md,
+    paddingHorizontal: 14,
+    marginTop: 8,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+
+  paymentModeOptionActive: {
+    borderColor: DS.primary,
+    backgroundColor: DS.primarySoft,
+  },
+
+  paymentModeOptionText: {
+    ...TYPO.s1,
+    color: DS.textPrimary,
+  },
+
+  paymentModeOptionTextActive: {
+    color: DS.primary,
+  },
+
+  paymentModeSpinner: {
+    marginTop: 14,
+  },
+
+  paymentModeConfirmButton: {
+    minHeight: 48,
+    borderRadius: RADIUS.md,
+    backgroundColor: DS.primary,
+    alignItems: "center",
+    justifyContent: "center",
+    marginTop: 16,
+  },
+
+  paymentModeConfirmDisabled: {
+    opacity: 0.5,
+  },
+
+  paymentModeConfirmText: {
+    ...TYPO.s1,
+    color: DS.white,
   },
 
   cancelModalBox: {
