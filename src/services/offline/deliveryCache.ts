@@ -1,5 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { DriverDeliveriesResponse, DriverDeliveryItem } from "../../types";
+import { CustomerType, DriverDeliveriesResponse, DriverDeliveryItem } from "../../types";
 import { OfflineAction } from "./offlineQueue";
 
 const CACHE_KEY_PREFIX = "@lpg_driver_deliveries_cache_";
@@ -23,6 +23,8 @@ export interface CachedCustomer {
   phone: string;
   address?: string;
   consumerNumber?: string;
+  customerType?: CustomerType;
+  canReturnCylinder?: boolean;
   productType?: string;
   quantity?: number;
   agencyId?: number;
@@ -261,6 +263,8 @@ class DeliveryCacheManager {
       phone: string;
       address?: string;
       consumerNumber?: string;
+      customerType?: CustomerType;
+      canReturnCylinder?: boolean;
       productType?: string;
       quantity?: number;
       agencyId?: number;

@@ -1,7 +1,8 @@
 import { Ionicons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { useFocusEffect } from "@react-navigation/native";
 import { router, useLocalSearchParams } from "expo-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -64,28 +65,59 @@ export default function GodownDriverAllocationScreen() {
     clientTxId: string;
   } | null>(null);
 
-  const fetchProducts = async () => {
+  const fetchProducts = useCallback(async (showLoader = true) => {
     try {
-      setLoading(true);
+      if (showLoader) setLoading(true);
       const data = await getCylinderProducts();
-      setProducts(data || { domestic: [], commercial: [] });
+      const freshProducts = data || { domestic: [], commercial: [] };
+      setProducts(freshProducts);
+      return freshProducts;
     } catch (error) {
       console.log("Products error:", error);
+      return null;
     } finally {
-      setLoading(false);
+      if (showLoader) setLoading(false);
     }
-  };
-
-  useEffect(() => {
-    fetchProducts();
   }, []);
 
-  const allProducts = useMemo(
-    () => [...(products.domestic || []), ...(products.commercial || [])],
-    [products],
+  useFocusEffect(
+    useCallback(() => {
+      void fetchProducts();
+      const refreshInterval = setInterval(() => {
+        void fetchProducts(false);
+      }, 15000);
+
+      return () => clearInterval(refreshInterval);
+    }, [fetchProducts]),
   );
 
   const total = Object.values(quantities).reduce((sum, item) => sum + item, 0);
+
+  const clampQuantitiesToStock = useCallback((freshProducts: any) => {
+    const stockByProductId = new Map<number, number>(
+      [...(freshProducts?.domestic || []), ...(freshProducts?.commercial || [])]
+        .map((product: any) =>
+          [Number(product.id), Number(product.availableQuantity || 0)] as [number, number],
+        ),
+    );
+
+    setQuantities((previous) => {
+      let changed = false;
+      const next = { ...previous };
+      for (const [productId, quantity] of Object.entries(previous)) {
+        const available = stockByProductId.get(Number(productId));
+        if (available !== undefined && quantity > available) {
+          next[Number(productId)] = Math.max(0, available);
+          changed = true;
+        }
+      }
+      return changed ? next : previous;
+    });
+  }, []);
+
+  useEffect(() => {
+    clampQuantitiesToStock(products);
+  }, [products, clampQuantitiesToStock]);
 
   const setQtyFromInput = (
     productId: number,
@@ -108,7 +140,35 @@ export default function GodownDriverAllocationScreen() {
 
       setSubmitting(true);
 
-      const items = allProducts
+      const freshProducts = await fetchProducts(false);
+      if (!freshProducts) {
+        Alert.alert(
+          "Stock Check Failed",
+          "Current stock could not be refreshed. Please try again before allocating.",
+        );
+        return;
+      }
+
+      const freshAllProducts = [
+        ...(freshProducts.domestic || []),
+        ...(freshProducts.commercial || []),
+      ];
+      const insufficientItems = freshAllProducts.filter(
+        (product: any) =>
+          Number(quantities[Number(product.id)] || 0) >
+          Number(product.availableQuantity || 0),
+      );
+      if (insufficientItems.length) {
+        clampQuantitiesToStock(freshProducts);
+        const first = insufficientItems[0];
+        Alert.alert(
+          "Stock Changed",
+          `${first.name} now has ${Number(first.availableQuantity || 0)} available. The requested quantity has been adjusted; review it and confirm again.`,
+        );
+        return;
+      }
+
+      const items = freshAllProducts
         .map((item: any) => ({
           product_id: item.id,
           quantity: quantities[item.id] || 0,
@@ -170,6 +230,28 @@ export default function GodownDriverAllocationScreen() {
         error?.response?.data?.message ||
         "Failed to create allocation. Please try again.";
       console.log("Create allocation error:", error?.response?.data || error);
+      if (error?.response?.status === 400 && /insufficient stock/i.test(message)) {
+        const latestStock = error?.response?.data?.availableStock;
+        if (latestStock?.productId && Number.isFinite(Number(latestStock.quantity))) {
+          const patchedProducts = {
+            ...products,
+            domestic: (products.domestic || []).map((product: any) =>
+              Number(product.id) === Number(latestStock.productId)
+                ? { ...product, availableQuantity: Number(latestStock.quantity) }
+                : product,
+            ),
+            commercial: (products.commercial || []).map((product: any) =>
+              Number(product.id) === Number(latestStock.productId)
+                ? { ...product, availableQuantity: Number(latestStock.quantity) }
+                : product,
+            ),
+          };
+          setProducts(patchedProducts);
+          clampQuantitiesToStock(patchedProducts);
+        }
+        const freshProducts = await fetchProducts(false);
+        if (freshProducts) clampQuantitiesToStock(freshProducts);
+      }
       Alert.alert("Allocation Failed", message);
     } finally {
       setSubmitting(false);

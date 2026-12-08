@@ -14,11 +14,16 @@ export type DriverStats = {
   newDelivery: number;
 };
 
+export type CustomerType = "NEW" | "EXISTING";
+
 export type DriverDeliveryItem = {
   saleId: number;
   customerId?: number | null;
   customerName: string;
   consumerNumber?: string | null;
+  customerType?: CustomerType;
+  customer_type?: CustomerType;
+  canReturnCylinder?: boolean;
   address: string;
   product: string;
   quantity: number;

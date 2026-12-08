@@ -27,6 +27,8 @@ type Customer = {
   id: number;
   name: string;
   phone: string;
+  customerType?: "NEW" | "EXISTING";
+  canReturnCylinder?: boolean;
   addressId: number | null;
   address: string;
 };
@@ -120,6 +122,8 @@ export default function AddDeliveryScreen() {
             id: Number(customer.id),
             name: customer.name,
             phone: customer.phone,
+            customerType: customer.customerType || "EXISTING",
+            canReturnCylinder: customer.canReturnCylinder !== false,
             addressId: customer.addressId,
             address: customer.address || "",
           });
@@ -192,6 +196,8 @@ export default function AddDeliveryScreen() {
           id: Number(customer.id),
           name: customer.name,
           phone: customer.phone,
+          customerType: customer.customerType || "NEW",
+          canReturnCylinder: Boolean(customer.canReturnCylinder),
           addressId: customer.addressId,
           address: customer.address,
         });
@@ -441,7 +447,10 @@ export default function AddDeliveryScreen() {
 
   const customerBoxText = useMemo(() => {
     if (checkingCustomer) return "Checking customer...";
-    if (customerExists && selectedCustomer) return selectedCustomer.name;
+    if (customerExists && selectedCustomer) {
+      const badge = selectedCustomer.customerType === "NEW" ? "New Customer" : "Existing Customer";
+      return `${selectedCustomer.name} (${badge})`;
+    }
     if (phone.trim().length >= 10) return "New customer — let's add details";
     return "Enter phone number to search";
   }, [checkingCustomer, customerExists, selectedCustomer, phone]);
@@ -620,7 +629,9 @@ export default function AddDeliveryScreen() {
             </View>
 
             <View style={styles.bookingForCard}>
-              <Text style={styles.bookingForLabel}>Booking for</Text>
+              <Text style={styles.bookingForLabel}>
+                Booking for · {selectedCustomer?.customerType === "NEW" ? "New Customer" : "Existing Customer"}
+              </Text>
               <Text style={styles.bookingName}>{selectedCustomer?.name}</Text>
               <Text style={styles.bookingSub}>
                 {selectedCustomer?.phone} · {selectedCustomer?.address}

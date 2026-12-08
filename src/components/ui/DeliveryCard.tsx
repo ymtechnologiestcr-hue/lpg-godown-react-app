@@ -11,6 +11,7 @@ import { DS, TYPO, RADIUS, PALETTE } from '../../constants/designSystem';
 type Props = {
   name: string;
   consumerNumber?: string | null;
+  customerType?: 'NEW' | 'EXISTING';
   address: string;
   type: string;
   qty: number;
@@ -24,6 +25,7 @@ type Props = {
 export default function DeliveryCard({
   name,
   consumerNumber,
+  customerType,
   address,
   type,
   qty,
@@ -40,7 +42,14 @@ export default function DeliveryCard({
     <View style={styles.card}>
       <View style={styles.rowTop}>
         <View style={styles.infoWrap}>
-          <Text style={styles.name}>{name}</Text>
+          <View style={styles.nameRow}>
+            <Text style={styles.name}>{name}</Text>
+            {customerType === 'NEW' ? (
+              <View style={styles.newCustomerPill}>
+                <Text style={styles.newCustomerPillText}>New</Text>
+              </View>
+            ) : null}
+          </View>
 
           {consumerNumber ? (
             <View style={styles.consumerNumberRow}>
@@ -129,10 +138,27 @@ const styles = StyleSheet.create({
   infoWrap: {
     flex: 1,
   },
+  nameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 4,
+    flexWrap: 'wrap',
+  },
   name: {
     ...TYPO.s1,
     color: DS.textPrimary,
-    marginBottom: 4,
+  },
+  newCustomerPill: {
+    backgroundColor: '#FEF3C7',
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+  },
+  newCustomerPillText: {
+    ...TYPO.c2,
+    color: '#92400E',
+    fontWeight: '700',
   },
   consumerNumberRow: {
     marginBottom: 6,

@@ -89,6 +89,12 @@ export default function DeliveryDetailsScreen() {
                     {Number(data.sales.transportationCharge || 0) > 0 && (
                         <InfoRow label="Transportation Charges" value={`₹${data.sales.transportationCharge}`} />
                     )}
+                    {Number(data.sales.transportationChargeTax || 0) > 0 && (
+                        <InfoRow
+                            label={`Transportation Tax (${data.sales.cylinderType === "Commercial" ? 18 : 5}%)`}
+                            value={`₹${Number(data.sales.transportationChargeTax).toFixed(2)}`}
+                        />
+                    )}
                     <InfoRow label="Total" value={`₹${data.sales.total}`} />
                 </InfoCard>
 

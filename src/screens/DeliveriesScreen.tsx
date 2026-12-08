@@ -70,6 +70,8 @@ type FoundCustomer = {
   phone: string;
   address?: string;
   consumerNumber?: string;
+  customerType?: "NEW" | "EXISTING";
+  canReturnCylinder?: boolean;
   productType?: string;
   type?: string;
   quantity?: number;
@@ -459,11 +461,11 @@ export default function DeliveriesScreen() {
     }
   };
 
-  const resetCreateSaleForm = () => {
+  const resetCreateSaleForm = (isNewCustomer = false) => {
     setSalePaymentMethod("CASH");
     setSaleAmount("950");
     setTransportationCharge("");
-    setEmptyCylinderQty(1);
+    setEmptyCylinderQty(isNewCustomer ? 0 : 1);
     setSaleQty(1);
     setOtp("");
     setSelectedBatch(null);
@@ -562,16 +564,26 @@ export default function DeliveriesScreen() {
         name: string;
         phone: string;
         address?: string;
+        customerType?: "NEW" | "EXISTING";
+        canReturnCylinder?: boolean;
         productType?: string;
         quantity?: number;
         agencyId?: number;
       }) => {
         const validId = customer.id && Number(customer.id) > 0 ? Number(customer.id) : null;
+        const resolvedCustomerType: "NEW" | "EXISTING" =
+          customer.customerType === "NEW" || customer.canReturnCylinder === false
+            ? "NEW"
+            : "EXISTING";
+        const resolvedCanReturn = resolvedCustomerType === "EXISTING";
+
         setFoundCustomer({
           id: validId as any,
           name: customer.name || "",
           phone: customer.phone || "",
           address: customer.address || "",
+          customerType: resolvedCustomerType,
+          canReturnCylinder: resolvedCanReturn,
           productType: customer.productType || "Domestic",
           quantity: Number(customer.quantity || 1),
         });
@@ -585,6 +597,8 @@ export default function DeliveriesScreen() {
             name: customer.name || "",
             phone: customer.phone || "",
             address: customer.address || "",
+            customerType: resolvedCustomerType,
+            canReturnCylinder: resolvedCanReturn,
             productType: customer.productType || "Domestic",
             quantity: Number(customer.quantity || 1),
             agencyId: activeAgencyId || undefined,
@@ -593,7 +607,7 @@ export default function DeliveriesScreen() {
         );
 
         handleCloseFinder();
-        resetCreateSaleForm();
+        resetCreateSaleForm(!resolvedCanReturn);
 
         const defaultCategory: ReturnCategory = String(
           customer.productType || "",
@@ -634,6 +648,8 @@ export default function DeliveriesScreen() {
             name: match.customerName,
             phone: searchValue,
             address: match.address,
+            customerType: match.customerType,
+            canReturnCylinder: match.canReturnCylinder,
             productType: match.cylinderType || "Domestic",
             quantity: match.quantity || 1,
             agencyId: activeAgencyId || undefined,
@@ -662,6 +678,8 @@ export default function DeliveriesScreen() {
           name: customer.name || "",
           phone: customer.phone || "",
           address: customer.address || "",
+          customerType: customer.customerType || "EXISTING",
+          canReturnCylinder: customer.canReturnCylinder !== false,
           productType: customer.productType || customer.type || "Domestic",
           quantity: Number(customer.quantity || 1),
           agencyId: activeAgencyId || undefined,
@@ -693,16 +711,21 @@ export default function DeliveriesScreen() {
         : null;
 
       if (cachedCustomer) {
+        const cachedIsNew =
+          cachedCustomer.customerType === "NEW" ||
+          cachedCustomer.canReturnCylinder === false;
         setFoundCustomer({
           id: Number(cachedCustomer.id),
           name: cachedCustomer.name,
           phone: cachedCustomer.phone,
           address: cachedCustomer.address || "",
+          customerType: cachedIsNew ? "NEW" : "EXISTING",
+          canReturnCylinder: !cachedIsNew,
           productType: cachedCustomer.productType || "Domestic",
           quantity: Number(cachedCustomer.quantity || 1),
         });
         handleCloseFinder();
-        resetCreateSaleForm();
+        resetCreateSaleForm(cachedIsNew);
         setTransactionType("SALE");
         await fetchAvailableBatches();
         setBatchModalVisible(true);
@@ -728,9 +751,13 @@ export default function DeliveriesScreen() {
   };
 
   const handleBatchSelect = (batch: BatchItem) => {
+    const isNewCustomer =
+      foundCustomer?.canReturnCylinder === false ||
+      foundCustomer?.customerType === "NEW";
     setSelectedBatch(batch);
     setSaleAmount(String(batch.productPrice || 0));
     setTransportationCharge("");
+    setEmptyCylinderQty(isNewCustomer ? 0 : 1);
     setPendingCreateSaleOpen(true);
     setBatchModalVisible(false);
   };
@@ -773,6 +800,17 @@ export default function DeliveriesScreen() {
   const handleSubmitReturn = async () => {
     if (!foundCustomer) return;
 
+    if (
+      foundCustomer.canReturnCylinder === false ||
+      foundCustomer.customerType === "NEW"
+    ) {
+      Alert.alert(
+        "Return Not Allowed",
+        "New customers who have not purchased a cylinder before cannot return empty cylinders.",
+      );
+      return;
+    }
+
     if (!selectedReturnProduct) {
       Alert.alert("Required", "Please select a cylinder type");
       return;
@@ -808,6 +846,10 @@ export default function DeliveriesScreen() {
 
       const returnPayload = {
         driver_id: activeDriverId,
+        customer_id:
+          foundCustomer.id && Number(foundCustomer.id) > 0
+            ? Number(foundCustomer.id)
+            : undefined,
         customer_name: foundCustomer.name,
         phone: foundCustomer.phone,
         address: foundCustomer.address,
@@ -890,6 +932,10 @@ export default function DeliveriesScreen() {
             method: "POST",
             payload: {
               driver_id: activeDriverId,
+              customer_id:
+                foundCustomer.id && Number(foundCustomer.id) > 0
+                  ? Number(foundCustomer.id)
+                  : undefined,
               customer_name: foundCustomer.name,
               phone: foundCustomer.phone,
               address: foundCustomer.address,
@@ -983,13 +1029,17 @@ export default function DeliveriesScreen() {
       const orderedQty =
         selectedBatch.productType === "COMMERCIAL" ? saleQty : 1;
       const isDomestic = selectedBatch.productType !== "COMMERCIAL";
+      const isNewCustomer =
+        foundCustomer.canReturnCylinder === false ||
+        foundCustomer.customerType === "NEW";
+      const effectiveEmptyQty = isNewCustomer ? 0 : Number(emptyCylinderQty || 0);
 
-      // Empty cylinders must match the delivered quantity only for DOMESTIC.
-      // For COMMERCIAL the collected empties can differ from the number sold.
-      if (isDomestic && emptyCylinderQty !== orderedQty) {
+      // Empty cylinders must match the delivered quantity only for existing DOMESTIC customers.
+      // For NEW customers (first purchase) no empty cylinder is returned; for COMMERCIAL it can differ.
+      if (!isNewCustomer && isDomestic && effectiveEmptyQty !== orderedQty) {
         Alert.alert(
           "Empty Cylinders Mismatch",
-          `You are delivering ${orderedQty} cylinder${orderedQty !== 1 ? "s" : ""} but collecting ${emptyCylinderQty} empty cylinder${emptyCylinderQty !== 1 ? "s" : ""}. Please collect exactly ${orderedQty} empty cylinder${orderedQty !== 1 ? "s" : ""}.`,
+          `You are delivering ${orderedQty} cylinder${orderedQty !== 1 ? "s" : ""} but collecting ${effectiveEmptyQty} empty cylinder${effectiveEmptyQty !== 1 ? "s" : ""}. Please collect exactly ${orderedQty} empty cylinder${orderedQty !== 1 ? "s" : ""}.`,
         );
         setCreateSaleLoading(false);
         return;
@@ -1002,12 +1052,18 @@ export default function DeliveriesScreen() {
       }
 
       const emptyCylinderStatus =
-        emptyCylinderQty > 0 ? "DELIVERED" : "PENDING";
+        effectiveEmptyQty > 0 ? "DELIVERED" : "PENDING";
 
       const unitPrice = Number(selectedBatch.productPrice || 0);
-      const baseAmount = unitPrice > 0 ? unitPrice * orderedQty : Number(saleAmount || 0);
-      const transportationChargeAmount = Number(transportationCharge || 0);
-      const totalAmount = baseAmount + transportationChargeAmount;
+      const baseAmount = salePaymentMethod === "ONLINE"
+        ? 0
+        : unitPrice > 0
+          ? unitPrice * orderedQty
+          : Number(saleAmount || 0);
+      const transportationChargeAmount = Number(transportationCharge) || 0;
+      const transportationTaxRate = selectedBatch.productType === "COMMERCIAL" ? 0.18 : 0.05;
+      const transportationChargeTax = Math.round(transportationChargeAmount * transportationTaxRate * 100) / 100;
+      const totalAmount = baseAmount + transportationChargeAmount + transportationChargeTax;
       const salePayload = {
         client_tx_id: clientTxId,
         driver_id: activeDriverId,
@@ -1024,9 +1080,9 @@ export default function DeliveriesScreen() {
         amount: baseAmount,
         transportation_charge: transportationChargeAmount,
 
-        empty_cylinder_collected: emptyCylinderQty > 0,
+        empty_cylinder_collected: effectiveEmptyQty > 0,
         delivered_qty: orderedQty,
-        empty_cylinder_qty: Number(emptyCylinderQty || 0),
+        empty_cylinder_qty: effectiveEmptyQty,
         empty_cylinder_status: emptyCylinderStatus,
         defective_qty: 0,
 
@@ -1054,7 +1110,7 @@ export default function DeliveriesScreen() {
             amount: totalAmount,
             transportationCharge: transportationChargeAmount,
             quantity: orderedQty,
-            emptyCylinderQty: Number(emptyCylinderQty || 0),
+            emptyCylinderQty: effectiveEmptyQty,
             createdAt: new Date().toISOString(),
             driverId: activeDriverId,
           },
@@ -1067,8 +1123,15 @@ export default function DeliveriesScreen() {
           orderedQty,
         );
 
-        // Cache customer record
-        await deliveryCache.cacheCustomer(foundCustomer, activeAgencyId || undefined);
+        // Cache customer record as EXISTING after first purchase
+        await deliveryCache.cacheCustomer(
+          {
+            ...foundCustomer,
+            customerType: "EXISTING",
+            canReturnCylinder: true,
+          },
+          activeAgencyId || undefined,
+        );
 
         // Optimistically update dashboard
         setDashboard((prev) => {
@@ -1087,7 +1150,7 @@ export default function DeliveriesScreen() {
               amount: totalAmount,
               transportationCharge: transportationChargeAmount,
               quantity: orderedQty,
-              emptyCylinderQty: Number(emptyCylinderQty || 0),
+              emptyCylinderQty: effectiveEmptyQty,
               createdAt: new Date().toISOString(),
               driverId: activeDriverId,
             },
@@ -1125,8 +1188,15 @@ export default function DeliveriesScreen() {
         orderedQty,
       );
 
-      // Cache customer on success
-      await deliveryCache.cacheCustomer(foundCustomer, activeAgencyId || undefined);
+      // Cache customer as EXISTING on success
+      await deliveryCache.cacheCustomer(
+        {
+          ...foundCustomer,
+          customerType: "EXISTING",
+          canReturnCylinder: true,
+        },
+        activeAgencyId || undefined,
+      );
 
       setCreateSaleVisible(false);
       setFoundCustomer(null);
@@ -1152,10 +1222,22 @@ export default function DeliveriesScreen() {
         if (activeDriverId && foundCustomer && selectedBatch) {
           const orderedQty =
             selectedBatch.productType === "COMMERCIAL" ? saleQty : 1;
+          const isNewCustomerFallback =
+            foundCustomer.canReturnCylinder === false ||
+            foundCustomer.customerType === "NEW";
+          const fallbackEmptyQty = isNewCustomerFallback
+            ? 0
+            : Number(emptyCylinderQty || 0);
           const unitPrice = Number(selectedBatch.productPrice || 0);
-          const baseAmount = unitPrice > 0 ? unitPrice * orderedQty : Number(saleAmount || 0);
-          const transportationChargeAmount = Number(transportationCharge || 0);
-          const totalAmount = baseAmount + transportationChargeAmount;
+          const baseAmount = salePaymentMethod === "ONLINE"
+            ? 0
+            : unitPrice > 0
+              ? unitPrice * orderedQty
+              : Number(saleAmount || 0);
+          const transportationChargeAmount = Number(transportationCharge) || 0;
+          const transportationTaxRate = selectedBatch.productType === "COMMERCIAL" ? 0.18 : 0.05;
+          const transportationChargeTax = Math.round(transportationChargeAmount * transportationTaxRate * 100) / 100;
+          const totalAmount = baseAmount + transportationChargeAmount + transportationChargeTax;
           const tempSaleId = -Date.now();
 
           await offlineQueue.enqueue({
@@ -1178,10 +1260,10 @@ export default function DeliveriesScreen() {
               payment_method: salePaymentMethod,
               amount: baseAmount,
               transportation_charge: transportationChargeAmount,
-              empty_cylinder_collected: emptyCylinderQty > 0,
+              empty_cylinder_collected: fallbackEmptyQty > 0,
               delivered_qty: orderedQty,
-              empty_cylinder_qty: Number(emptyCylinderQty || 0),
-              empty_cylinder_status: emptyCylinderQty > 0 ? "DELIVERED" : "PENDING",
+              empty_cylinder_qty: fallbackEmptyQty,
+              empty_cylinder_status: fallbackEmptyQty > 0 ? "DELIVERED" : "PENDING",
               defective_qty: 0,
               allocation_sale_id: selectedBatch.allocationSaleId,
               allocation_sales_item_id: selectedBatch.allocationSalesItemId,
@@ -1196,7 +1278,7 @@ export default function DeliveriesScreen() {
               amount: totalAmount,
               transportationCharge: transportationChargeAmount,
               quantity: orderedQty,
-              emptyCylinderQty: Number(emptyCylinderQty || 0),
+              emptyCylinderQty: fallbackEmptyQty,
               createdAt: new Date().toISOString(),
               driverId: activeDriverId,
             },
@@ -1492,6 +1574,7 @@ export default function DeliveriesScreen() {
                     <DeliveryCard
                       name={item.customerName}
                       consumerNumber={item.consumerNumber}
+                      customerType={item.customerType}
                       address={item.address}
                       type={item.product}
                       qty={item.quantity}
@@ -1527,6 +1610,8 @@ export default function DeliveriesScreen() {
             selectedSale
               ? {
                   customerName: selectedSale.customerName,
+                  customerType: selectedSale.customerType,
+                  canReturnCylinder: selectedSale.canReturnCylinder,
                   address: selectedSale.address,
                   product: selectedSale.product,
                   quantity: selectedSale.quantity,
@@ -1992,7 +2077,33 @@ function BatchSelectionModal({
           </View>
 
           <View style={styles.batchCustomerBox}>
-            <Text style={styles.batchCustomerName}>{customer?.name || ""}</Text>
+            <View style={styles.customerNameBadgeRow}>
+              <Text style={styles.batchCustomerName}>{customer?.name || ""}</Text>
+              <View
+                style={[
+                  styles.customerTypePill,
+                  customer?.canReturnCylinder === false ||
+                  customer?.customerType === "NEW"
+                    ? styles.newCustomerTypePill
+                    : styles.existingCustomerTypePill,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.customerTypePillText,
+                    customer?.canReturnCylinder === false ||
+                    customer?.customerType === "NEW"
+                      ? styles.newCustomerTypePillText
+                      : styles.existingCustomerTypePillText,
+                  ]}
+                >
+                  {customer?.canReturnCylinder === false ||
+                  customer?.customerType === "NEW"
+                    ? "New Customer"
+                    : "Existing Customer"}
+                </Text>
+              </View>
+            </View>
             <Text style={styles.batchCustomerMeta}>
               {customer?.phone || ""}
               {/* · {customer?.productType || "Domestic"} ·
@@ -2028,18 +2139,35 @@ function BatchSelectionModal({
               style={[
                 styles.txnToggleTab,
                 isReturn && styles.txnToggleTabActive,
+                (customer?.canReturnCylinder === false ||
+                  customer?.customerType === "NEW") &&
+                  styles.txnToggleTabDisabled,
               ]}
+              disabled={
+                customer?.canReturnCylinder === false ||
+                customer?.customerType === "NEW"
+              }
               onPress={() => onTransactionTypeChange("RETURN")}
             >
               <Ionicons
                 name="arrow-undo-outline"
                 size={18}
-                color={isReturn ? DS.white : DS.textSecondary}
+                color={
+                  customer?.canReturnCylinder === false ||
+                  customer?.customerType === "NEW"
+                    ? DS.textTertiary
+                    : isReturn
+                      ? DS.white
+                      : DS.textSecondary
+                }
               />
               <Text
                 style={[
                   styles.txnToggleText,
                   isReturn && styles.txnToggleTextActive,
+                  (customer?.canReturnCylinder === false ||
+                    customer?.customerType === "NEW") &&
+                    styles.txnToggleTextDisabled,
                 ]}
               >
                 Return
@@ -2047,7 +2175,23 @@ function BatchSelectionModal({
             </TouchableOpacity>
           </View>
 
-          {isReturn ? (
+          {(customer?.canReturnCylinder === false ||
+            customer?.customerType === "NEW") && (
+            <View style={styles.newCustomerNoticeBox}>
+              <Ionicons
+                name="information-circle-outline"
+                size={18}
+                color="#92400E"
+              />
+              <Text style={styles.newCustomerNoticeText}>
+                New customer — cylinder return is disabled until they complete their first cylinder purchase.
+              </Text>
+            </View>
+          )}
+
+          {isReturn &&
+          customer?.canReturnCylinder !== false &&
+          customer?.customerType !== "NEW" ? (
             <ReturnForm ret={ret} />
           ) : (
             <>
@@ -2380,13 +2524,20 @@ function ConfirmNewSaleModal({
 }) {
   const orderedQty = batch?.productType === "COMMERCIAL" ? saleQty : 1;
   const isDomesticBatch = batch?.productType !== "COMMERCIAL";
-  const baseAmount = Number(amount) > 0
-    ? Number(amount)
-    : Number(batch?.productPrice || 0) * orderedQty;
+  const isNewCustomer =
+    customer?.canReturnCylinder === false || customer?.customerType === "NEW";
+  const baseAmount = paymentMethod === "ONLINE"
+    ? 0
+    : Number(amount) > 0
+      ? Number(amount)
+      : Number(batch?.productPrice || 0) * orderedQty;
   const chargeAmount = Number(transportationCharge) || 0;
-  const totalAmount = baseAmount + chargeAmount;
-  // Equality with the sold quantity is enforced only for DOMESTIC deliveries.
-  const emptyMismatch = isDomesticBatch && emptyCylinderQty !== orderedQty;
+  const transportationTaxRate = batch?.productType === "COMMERCIAL" ? 0.18 : 0.05;
+  const transportationChargeTax = Math.round(chargeAmount * transportationTaxRate * 100) / 100;
+  const totalAmount = baseAmount + chargeAmount + transportationChargeTax;
+  // Equality with the sold quantity is enforced only for existing DOMESTIC deliveries.
+  const emptyMismatch =
+    !isNewCustomer && isDomesticBatch && emptyCylinderQty !== orderedQty;
 
   return (
     <Modal
@@ -2420,9 +2571,30 @@ function ConfirmNewSaleModal({
               </View>
 
               <View style={styles.customerPreviewBox}>
-                <Text style={styles.customerPreviewName}>
-                  {customer?.name || ""}
-                </Text>
+                <View style={styles.customerNameBadgeRow}>
+                  <Text style={styles.customerPreviewName}>
+                    {customer?.name || ""}
+                  </Text>
+                  <View
+                    style={[
+                      styles.customerTypePill,
+                      isNewCustomer
+                        ? styles.newCustomerTypePill
+                        : styles.existingCustomerTypePill,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.customerTypePillText,
+                        isNewCustomer
+                          ? styles.newCustomerTypePillText
+                          : styles.existingCustomerTypePillText,
+                      ]}
+                    >
+                      {isNewCustomer ? "New Customer" : "Existing Customer"}
+                    </Text>
+                  </View>
+                </View>
 
                 <View style={styles.customerAddressRow}>
                   <Ionicons
@@ -2515,6 +2687,14 @@ function ConfirmNewSaleModal({
                 placeholderTextColor={DS.textTertiary}
                 accessibilityLabel="Optional transportation charge in rupees"
               />
+              <View style={styles.saleTaxRow}>
+                <Text style={styles.saleTaxLabel}>
+                  Transportation tax ({transportationTaxRate * 100}%)
+                </Text>
+                <Text style={styles.saleTaxValue}>
+                  ₹{transportationChargeTax.toFixed(2)}
+                </Text>
+              </View>
               <View style={styles.saleTotalRow}>
                 <Text style={styles.saleTotalLabel}>Total Amount (₹)</Text>
                 <Text style={styles.saleTotalValue}>{totalAmount.toFixed(2)}</Text>
@@ -2551,51 +2731,66 @@ function ConfirmNewSaleModal({
                 </>
               )}
 
-              <Text style={styles.inputLabel}>Empty Cylinders Collected</Text>
-
-              <View style={styles.emptyCounterRow}>
-                <TouchableOpacity
-                  style={styles.emptyCounterButton}
-                  onPress={onEmptyMinus}
-                >
-                  <Text style={styles.emptyCounterText}>-</Text>
-                </TouchableOpacity>
-
-                <View
-                  style={[
-                    styles.emptyCounterValueBox,
-                    emptyMismatch && styles.emptyCounterValueBoxError,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.emptyCounterValue,
-                      emptyMismatch && styles.emptyCounterValueError,
-                    ]}
-                  >
-                    {emptyCylinderQty}
+              {isNewCustomer ? (
+                <View style={styles.newCustomerNoticeBox}>
+                  <Ionicons
+                    name="information-circle-outline"
+                    size={18}
+                    color="#92400E"
+                  />
+                  <Text style={styles.newCustomerNoticeText}>
+                    New customer — first cylinder purchase. No empty cylinder return is collected.
                   </Text>
                 </View>
+              ) : (
+                <>
+                  <Text style={styles.inputLabel}>Empty Cylinders Collected</Text>
 
-                <TouchableOpacity
-                  style={styles.emptyCounterButton}
-                  onPress={onEmptyPlus}
-                >
-                  <Text style={styles.emptyCounterText}>+</Text>
-                </TouchableOpacity>
-              </View>
+                  <View style={styles.emptyCounterRow}>
+                    <TouchableOpacity
+                      style={styles.emptyCounterButton}
+                      onPress={onEmptyMinus}
+                    >
+                      <Text style={styles.emptyCounterText}>-</Text>
+                    </TouchableOpacity>
 
-              {emptyMismatch && (
-                <Text style={styles.emptyMismatchText}>
-                  Must equal quantity sold ({orderedQty})
-                </Text>
-              )}
+                    <View
+                      style={[
+                        styles.emptyCounterValueBox,
+                        emptyMismatch && styles.emptyCounterValueBoxError,
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.emptyCounterValue,
+                          emptyMismatch && styles.emptyCounterValueError,
+                        ]}
+                      >
+                        {emptyCylinderQty}
+                      </Text>
+                    </View>
 
-              {!isDomesticBatch && (
-                <Text style={styles.otpHelp}>
-                  Empty cylinders can differ from the quantity sold (
-                  {orderedQty}).
-                </Text>
+                    <TouchableOpacity
+                      style={styles.emptyCounterButton}
+                      onPress={onEmptyPlus}
+                    >
+                      <Text style={styles.emptyCounterText}>+</Text>
+                    </TouchableOpacity>
+                  </View>
+
+                  {emptyMismatch && (
+                    <Text style={styles.emptyMismatchText}>
+                      Must equal quantity sold ({orderedQty})
+                    </Text>
+                  )}
+
+                  {!isDomesticBatch && (
+                    <Text style={styles.otpHelp}>
+                      Empty cylinders can differ from the quantity sold (
+                      {orderedQty}).
+                    </Text>
+                  )}
+                </>
               )}
 
               <View style={styles.actionRow}>
@@ -3247,6 +3442,14 @@ const styles = StyleSheet.create({
     marginTop: -12,
     marginBottom: 24,
   },
+  saleTaxRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    paddingHorizontal: 2,
+    marginTop: -14,
+    marginBottom: 14,
+  },
   saleTotalLabel: {
     ...TYPO.s1,
     color: DS.textPrimary,
@@ -3255,6 +3458,14 @@ const styles = StyleSheet.create({
     ...TYPO.s1,
     color: DS.primary,
     fontWeight: "700",
+  },
+  saleTaxLabel: {
+    ...TYPO.b3,
+    color: DS.textSecondary,
+  },
+  saleTaxValue: {
+    ...TYPO.b3,
+    color: DS.textSecondary,
   },
   emptyCounterRow: {
     flexDirection: "row",
@@ -3404,12 +3615,63 @@ const styles = StyleSheet.create({
   txnToggleTabActive: {
     backgroundColor: DS.primary,
   },
+  txnToggleTabDisabled: {
+    opacity: 0.45,
+  },
   txnToggleText: {
     ...TYPO.s2,
     color: DS.textSecondary,
   },
   txnToggleTextActive: {
     color: DS.white,
+  },
+  txnToggleTextDisabled: {
+    color: DS.textTertiary,
+  },
+  customerNameBadgeRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+    marginBottom: 4,
+    flexWrap: "wrap",
+  },
+  customerTypePill: {
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+  },
+  newCustomerTypePill: {
+    backgroundColor: "#FEF3C7",
+  },
+  existingCustomerTypePill: {
+    backgroundColor: "#DBEAFE",
+  },
+  customerTypePillText: {
+    ...TYPO.c2,
+    fontWeight: "700",
+  },
+  newCustomerTypePillText: {
+    color: "#92400E",
+  },
+  existingCustomerTypePillText: {
+    color: "#1E40AF",
+  },
+  newCustomerNoticeBox: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: "#FFFBEB",
+    borderWidth: 1,
+    borderColor: "#FDE68A",
+    borderRadius: RADIUS.md,
+    padding: 12,
+    marginBottom: 16,
+  },
+  newCustomerNoticeText: {
+    ...TYPO.b3,
+    color: "#92400E",
+    flex: 1,
   },
   returnScrollContent: {
     paddingBottom: 24,

@@ -25,6 +25,8 @@ type Props = {
   loading?: boolean;
   sale: {
     customerName: string;
+    customerType?: 'NEW' | 'EXISTING';
+    canReturnCylinder?: boolean;
     address: string;
     product: string;
     quantity: number;
@@ -39,15 +41,17 @@ export default function ConfirmDeliveryModal({
   loading = false,
   sale,
 }: Props) {
+  const isNewCustomer =
+    sale?.canReturnCylinder === false || sale?.customerType === 'NEW';
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('CASH');
   const [emptyQty, setEmptyQty] = useState(1);
 
   useEffect(() => {
     if (visible) {
       setPaymentMethod('CASH');
-      setEmptyQty(1);
+      setEmptyQty(isNewCustomer ? 0 : 1);
     }
-  }, [visible]);
+  }, [visible, isNewCustomer]);
 
   return (
     <Modal visible={visible} transparent={false} animationType="slide">
@@ -69,7 +73,28 @@ export default function ConfirmDeliveryModal({
           {sale ? (
             <>
               <View style={styles.infoCard}>
-                <Text style={styles.name}>{sale.customerName}</Text>
+                <View style={styles.nameBadgeRow}>
+                  <Text style={styles.name}>{sale.customerName}</Text>
+                  <View
+                    style={[
+                      styles.customerTypeBadge,
+                      isNewCustomer
+                        ? styles.newCustomerBadge
+                        : styles.existingCustomerBadge,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.customerTypeBadgeText,
+                        isNewCustomer
+                          ? styles.newCustomerBadgeText
+                          : styles.existingCustomerBadgeText,
+                      ]}
+                    >
+                      {isNewCustomer ? 'New Customer' : 'Existing Customer'}
+                    </Text>
+                  </View>
+                </View>
                 <View style={styles.addressRow}>
                   <Ionicons name="location-outline" size={14} color={DS.textSecondary} />
                   <Text style={styles.address}>{sale.address}</Text>
@@ -116,26 +141,37 @@ export default function ConfirmDeliveryModal({
                 editable={false}
               />
 
-              <Text style={styles.label}>Empty Cylinders Collected</Text>
-              <View style={styles.qtyRow}>
-                <TouchableOpacity
-                  style={styles.qtyBtn}
-                  onPress={() => setEmptyQty((prev) => Math.max(0, prev - 1))}
-                >
-                  <Text style={styles.qtyBtnText}>-</Text>
-                </TouchableOpacity>
-
-                <View style={styles.qtyValueBox}>
-                  <Text style={styles.qtyValue}>{emptyQty}</Text>
+              {isNewCustomer ? (
+                <View style={styles.newCustomerNotice}>
+                  <Ionicons name="information-circle-outline" size={18} color="#92400E" />
+                  <Text style={styles.newCustomerNoticeText}>
+                    New customer — first cylinder delivery. Empty cylinder return is not applicable.
+                  </Text>
                 </View>
+              ) : (
+                <>
+                  <Text style={styles.label}>Empty Cylinders Collected</Text>
+                  <View style={styles.qtyRow}>
+                    <TouchableOpacity
+                      style={styles.qtyBtn}
+                      onPress={() => setEmptyQty((prev) => Math.max(0, prev - 1))}
+                    >
+                      <Text style={styles.qtyBtnText}>-</Text>
+                    </TouchableOpacity>
 
-                <TouchableOpacity
-                  style={styles.qtyBtn}
-                  onPress={() => setEmptyQty((prev) => prev + 1)}
-                >
-                  <Text style={styles.qtyBtnText}>+</Text>
-                </TouchableOpacity>
-              </View>
+                    <View style={styles.qtyValueBox}>
+                      <Text style={styles.qtyValue}>{emptyQty}</Text>
+                    </View>
+
+                    <TouchableOpacity
+                      style={styles.qtyBtn}
+                      onPress={() => setEmptyQty((prev) => prev + 1)}
+                    >
+                      <Text style={styles.qtyBtnText}>+</Text>
+                    </TouchableOpacity>
+                  </View>
+                </>
+              )}
 
               <TouchableOpacity
                 style={[styles.submitBtn, loading && styles.disabled]}
@@ -143,7 +179,7 @@ export default function ConfirmDeliveryModal({
                 onPress={() =>
                   onSubmit({
                     payment_method: paymentMethod,
-                    empty_cylinder_qty: emptyQty,
+                    empty_cylinder_qty: isNewCustomer ? 0 : emptyQty,
                   })
                 }
               >
@@ -214,10 +250,54 @@ const styles = StyleSheet.create({
     marginTop: 14,
     marginBottom: 16,
   },
+  nameBadgeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    marginBottom: 6,
+  },
   name: {
     ...TYPO.s2,
     color: DS.textPrimary,
-    marginBottom: 6,
+    flexShrink: 1,
+  },
+  customerTypeBadge: {
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+  },
+  newCustomerBadge: {
+    backgroundColor: '#FEF3C7',
+  },
+  existingCustomerBadge: {
+    backgroundColor: '#DBEAFE',
+  },
+  customerTypeBadgeText: {
+    ...TYPO.c2,
+    fontWeight: '700',
+  },
+  newCustomerBadgeText: {
+    color: '#92400E',
+  },
+  existingCustomerBadgeText: {
+    color: '#1E40AF',
+  },
+  newCustomerNotice: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#FFFBEB',
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+    borderRadius: RADIUS.md,
+    padding: 12,
+    marginBottom: 16,
+  },
+  newCustomerNoticeText: {
+    ...TYPO.b3,
+    color: '#92400E',
+    flex: 1,
   },
   addressRow: {
     flexDirection: 'row',
