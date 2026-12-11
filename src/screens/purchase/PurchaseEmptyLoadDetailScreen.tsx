@@ -1,8 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
 import { isAxiosError } from 'axios';
 import * as ImagePicker from 'expo-image-picker';
-import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -67,7 +67,7 @@ export default function PurchaseEmptyLoadDetailScreen() {
         setLoading(true);
       }
 
-      const data = await getEmptyCylinderLoadDetail(id);
+      const data = await getEmptyCylinderLoadDetail(id, true);
       setLoad(data);
       setInvoiceUri(data.invoiceUrl ?? null);
     } catch (error) {
@@ -78,10 +78,11 @@ export default function PurchaseEmptyLoadDetailScreen() {
     }
   };
 
-  useEffect(() => {
-    fetchDetail();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id]);
+  useFocusEffect(
+    useCallback(() => {
+      fetchDetail(true);
+    }, [id]),
+  );
 
   const notifyUpdated = () => {
     DeviceEventEmitter.emit('PURCHASE_FLOW_UPDATED');
@@ -219,7 +220,7 @@ export default function PurchaseEmptyLoadDetailScreen() {
         </TouchableOpacity>
 
         <View style={styles.headerRow}>
-          <Text style={styles.title}>Load #{load.id}</Text>
+          <Text style={styles.title}>Load #{load.loadNumber ?? load.id}</Text>
           <View style={[styles.statusPill, { backgroundColor: pill.bg }]}>
             <Text style={[styles.statusText, { color: pill.text }]}>
               {load.statusLabel}
@@ -237,6 +238,10 @@ export default function PurchaseEmptyLoadDetailScreen() {
             <SummaryRow label="ERV number" value={load.ervNumber} />
           ) : null}
           <SummaryRow label="Total empties" value={String(load.totalQuantity)} />
+          <SummaryRow
+            label="Total defectives"
+            value={String(load.totalDefectiveQuantity ?? 0)}
+          />
           {load.status === 'REJECTED' && load.rejectReason ? (
             <SummaryRow label="Reject reason" value={load.rejectReason} />
           ) : null}
@@ -255,6 +260,12 @@ export default function PurchaseEmptyLoadDetailScreen() {
           title="Commercial Empty Cylinders"
           total={load.commercialQuantity}
           items={load.commercialItems}
+        />
+
+        <CategorySection
+          title="Defective Cylinders"
+          total={load.totalDefectiveQuantity ?? 0}
+          items={load.defectiveItems ?? []}
         />
 
         {/* Completion — invoice + confirm (only when accepted) */}

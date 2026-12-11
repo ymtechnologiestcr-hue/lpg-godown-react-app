@@ -3,6 +3,7 @@ import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   DeviceEventEmitter,
   StyleSheet,
   Text,
@@ -15,9 +16,11 @@ import ScreenContainer from '../../components/common/ScreenContainer';
 import { DS, TYPO, EYEBROW, RADIUS, PALETTE, WEIGHT } from '../../constants/designSystem';
 import { useDateRange } from '../../context/DateRangeContext';
 import {
+  cancelDefectiveLoad,
   getDefectiveLoads,
   getStockInLoads,
   getStockOutLoads,
+  reviewDefectiveLoad,
 } from '../../services/godownService';
 
 type StockTab = 'in' | 'out' | 'defective';
@@ -36,11 +39,17 @@ export default function GodownStockScreen() {
   const [stockOutLoading, setStockOutLoading] = useState(false);
 
   const [defectives, setDefectives] = useState<any[]>([]);
+  const [defectiveBalanceItems, setDefectiveBalanceItems] = useState<any[]>([]);
   const [defectiveLoading, setDefectiveLoading] = useState(false);
+  const [busyDefectiveId, setBusyDefectiveId] = useState<string | number | null>(null);
   const [defectiveSummary, setDefectiveSummary] = useState({
     depot: 0,
     godown: 0,
     delivery: 0,
+    totalBalance: 0,
+    domesticBalance: 0,
+    commercialBalance: 0,
+    pendingReviewCount: 0,
   });
 
   const [defectiveFilter, setDefectiveFilter] =
@@ -76,11 +85,16 @@ export default function GodownStockScreen() {
       const data = await getDefectiveLoads();
 
       setDefectives(Array.isArray(data?.loads) ? data.loads : []);
+      setDefectiveBalanceItems(Array.isArray(data?.balanceItems) ? data.balanceItems : []);
       setDefectiveSummary(
         data?.summary || {
           depot: 0,
           godown: 0,
           delivery: 0,
+          totalBalance: 0,
+          domesticBalance: 0,
+          commercialBalance: 0,
+          pendingReviewCount: 0,
         }
       );
     } catch (error) {
@@ -88,6 +102,52 @@ export default function GodownStockScreen() {
     } finally {
       setDefectiveLoading(false);
     }
+  };
+
+  const handleReviewDefective = async (
+    referenceId: string | number,
+    action: 'APPROVE' | 'REJECT'
+  ) => {
+    try {
+      setBusyDefectiveId(referenceId);
+      await reviewDefectiveLoad(referenceId, action);
+      await fetchDefectiveLoads();
+    } catch (error: any) {
+      Alert.alert(
+        'Action Failed',
+        error?.response?.data?.message || 'Could not update defective review.'
+      );
+    } finally {
+      setBusyDefectiveId(null);
+    }
+  };
+
+  const handleCancelDefective = (referenceId: string | number) => {
+    Alert.alert(
+      'Cancel Defective Entry?',
+      'This will revert the defective stock entry.',
+      [
+        { text: 'Keep', style: 'cancel' },
+        {
+          text: 'Cancel Entry',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              setBusyDefectiveId(referenceId);
+              await cancelDefectiveLoad(referenceId);
+              await fetchDefectiveLoads();
+            } catch (error: any) {
+              Alert.alert(
+                'Cannot Cancel',
+                error?.response?.data?.message || 'Could not cancel defective entry.'
+              );
+            } finally {
+              setBusyDefectiveId(null);
+            }
+          },
+        },
+      ]
+    );
   };
 
   useFocusEffect(
@@ -125,12 +185,18 @@ export default function GodownStockScreen() {
         setActiveTab('out');
       });
 
+      const sub6 = DeviceEventEmitter.addListener('PURCHASE_FLOW_UPDATED', () => {
+        fetchStockInLoads();
+        fetchStockOutLoads();
+      });
+
       return () => {
         sub1.remove();
         sub2.remove();
         sub3.remove();
         sub4.remove();
         sub5.remove();
+        sub6.remove();
       };
     }, [tab])
   );
@@ -315,6 +381,39 @@ export default function GodownStockScreen() {
             </TouchableOpacity>
           </View>
 
+          <View style={styles.balanceBanner}>
+            <View style={styles.balanceBannerTop}>
+              <Text style={styles.balanceBannerTitle}>CARRIED-FORWARD DEFECTIVE STOCK</Text>
+              <Text style={styles.balanceBannerTotal}>
+                {defectiveSummary.totalBalance ?? 0} TOTAL
+              </Text>
+            </View>
+            <View style={styles.balanceSplitRow}>
+              <Text style={styles.balanceSplitText}>
+                Domestic: {defectiveSummary.domesticBalance ?? 0}
+              </Text>
+              <Text style={styles.balanceSplitText}>
+                Commercial: {defectiveSummary.commercialBalance ?? 0}
+              </Text>
+              {(defectiveSummary.pendingReviewCount ?? 0) > 0 ? (
+                <Text style={[styles.balanceSplitText, { color: DS.orangeText }]}>
+                  Pending Review: {defectiveSummary.pendingReviewCount}
+                </Text>
+              ) : null}
+            </View>
+            {defectiveBalanceItems.length > 0 ? (
+              <View style={styles.balanceItemsRow}>
+                {defectiveBalanceItems.map((b) => (
+                  <View key={b.product_id} style={styles.balanceItemChip}>
+                    <Text style={styles.balanceItemText}>
+                      {b.product_name}: {b.defective_quantity}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+            ) : null}
+          </View>
+
           <View style={styles.defectiveStats}>
             <StatBox
               value={String(defectiveSummary.depot)}
@@ -376,74 +475,139 @@ export default function GodownStockScreen() {
           ) : (
             <>
               <DateHeader
-                title="TODAY"
+                title="DEFECTIVE ENTRIES & REVIEWS"
                 count={`${filteredDefectives.length} entries`}
               />
 
-              {filteredDefectives.map((item, index) => (
-                <View
-                  key={`${item.id}-${item.type}-${item.time || ''}-${index}`}
-                  style={styles.defectiveCard}
-                >
-                  <View style={styles.defectiveTop}>
-                    <View
-                      style={[
-                        styles.defectiveIconBox,
-                        { backgroundColor: getDefectiveBg(item.type) },
-                      ]}
-                    >
-                      <Ionicons
-                        name={getDefectiveIcon(item.type) as any}
-                        size={22}
-                        color={getDefectiveColor(item.type)}
-                      />
-                    </View>
+              {filteredDefectives.map((item, index) => {
+                const refId = item.referenceId ?? item.id;
+                const isBusy = busyDefectiveId === refId;
 
-                    <View style={styles.defectiveMiddle}>
-                      <Text
+                return (
+                  <View
+                    key={`${item.id}-${item.type}-${item.time || ''}-${index}`}
+                    style={styles.defectiveCard}
+                  >
+                    <View style={styles.defectiveTop}>
+                      <View
                         style={[
-                          styles.defectiveTag,
-                          {
-                            color: getDefectiveColor(item.type),
-                            backgroundColor: getDefectiveBg(item.type),
-                            borderColor: getDefectiveColor(item.type),
-                          },
+                          styles.defectiveIconBox,
+                          { backgroundColor: getDefectiveBg(item.type) },
                         ]}
                       >
-                        {item.tag}
-                      </Text>
+                        <Ionicons
+                          name={getDefectiveIcon(item.type) as any}
+                          size={22}
+                          color={getDefectiveColor(item.type)}
+                        />
+                      </View>
 
-                      <Text style={styles.defectiveTitle}>{item.title}</Text>
-                      <Text style={styles.defectiveDesc}>{item.desc}</Text>
+                      <View style={styles.defectiveMiddle}>
+                        <Text
+                          style={[
+                            styles.defectiveTag,
+                            {
+                              color: getDefectiveColor(item.type),
+                              backgroundColor: getDefectiveBg(item.type),
+                              borderColor: getDefectiveColor(item.type),
+                            },
+                          ]}
+                        >
+                          {item.tag}
+                        </Text>
+
+                        <Text style={styles.defectiveTitle}>{item.title}</Text>
+                        <Text style={styles.defectiveDesc}>{item.desc}</Text>
+                        {item.products ? (
+                          <Text style={styles.defectiveProducts}>{item.products}</Text>
+                        ) : null}
+                      </View>
+
+                      <View style={styles.defectiveQtyBox}>
+                        <Text style={styles.defectiveQty}>⚠ {item.qty}</Text>
+                        <Text style={styles.defectiveQtyLabel}>
+                          {item.status === 'PENDING' ? 'PENDING' : 'DEFECTIVE'}
+                        </Text>
+                      </View>
                     </View>
 
-                    <View style={styles.defectiveQtyBox}>
-                      <Text style={styles.defectiveQty}>⚠ {item.qty}</Text>
-                      <Text style={styles.defectiveQtyLabel}>DEFECTIVE</Text>
+                    <View style={styles.defectiveFooter}>
+                      <View style={styles.footerItem}>
+                        <Ionicons
+                          name="person-outline"
+                          size={16}
+                          color={DS.textSecondary}
+                        />
+                        <Text style={styles.footerText}>{item.person}</Text>
+                      </View>
+
+                      <View style={styles.footerItem}>
+                        <Ionicons
+                          name="time-outline"
+                          size={16}
+                          color={DS.textSecondary}
+                        />
+                        <Text style={styles.footerText}>
+                          {item.date ? `${item.date} · ` : ''}{item.time}
+                        </Text>
+                      </View>
                     </View>
+
+                    {(item.canReview || item.canEdit || item.canCancel) ? (
+                      <View style={styles.defectiveActionRow}>
+                        {item.canReview ? (
+                          <>
+                            <TouchableOpacity
+                              style={[styles.defRejectBtn, isBusy && styles.defBtnDisabled]}
+                              disabled={isBusy}
+                              onPress={() => handleReviewDefective(refId, 'REJECT')}
+                            >
+                              <Text style={styles.defRejectText}>Reject</Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity
+                              style={[styles.defApproveBtn, isBusy && styles.defBtnDisabled]}
+                              disabled={isBusy}
+                              onPress={() => handleReviewDefective(refId, 'APPROVE')}
+                            >
+                              <Text style={styles.defApproveText}>
+                                {isBusy ? 'Saving...' : 'Approve Defective'}
+                              </Text>
+                            </TouchableOpacity>
+                          </>
+                        ) : (
+                          <>
+                            {item.canEdit ? (
+                              <TouchableOpacity
+                                style={[styles.defEditBtn, isBusy && styles.defBtnDisabled]}
+                                disabled={isBusy}
+                                onPress={() =>
+                                  router.push({
+                                    pathname: '/new-defective',
+                                    params: { referenceId: String(refId) },
+                                  } as any)
+                                }
+                              >
+                                <Ionicons name="pencil-outline" size={14} color={DS.primary} />
+                                <Text style={styles.defEditText}>Edit</Text>
+                              </TouchableOpacity>
+                            ) : null}
+                            {item.canCancel ? (
+                              <TouchableOpacity
+                                style={[styles.defRejectBtn, isBusy && styles.defBtnDisabled]}
+                                disabled={isBusy}
+                                onPress={() => handleCancelDefective(refId)}
+                              >
+                                <Ionicons name="trash-outline" size={14} color={DS.red} />
+                                <Text style={styles.defRejectText}>Cancel</Text>
+                              </TouchableOpacity>
+                            ) : null}
+                          </>
+                        )}
+                      </View>
+                    ) : null}
                   </View>
-
-                  <View style={styles.defectiveFooter}>
-                    <View style={styles.footerItem}>
-                      <Ionicons
-                        name="person-outline"
-                        size={16}
-                        color={DS.textSecondary}
-                      />
-                      <Text style={styles.footerText}>{item.person}</Text>
-                    </View>
-
-                    <View style={styles.footerItem}>
-                      <Ionicons
-                        name="time-outline"
-                        size={16}
-                        color={DS.textSecondary}
-                      />
-                      <Text style={styles.footerText}>{item.time}</Text>
-                    </View>
-                  </View>
-                </View>
-              ))}
+                );
+              })}
             </>
           )}
         </View>
@@ -499,12 +663,15 @@ function LoadCard({
   unit: string;
   onPress: () => void;
 }) {
-  const approved = item.status === 'APPROVED';
-  const cancelled = item.status === 'CANCELLED';
+  const approved = item.status === 'APPROVED' || item.status === 'COMPLETED';
+  const cancelled = item.status === 'CANCELLED' || item.status === 'REJECTED';
   const tripActive = Boolean(
-    item.isTripActive || item.status === 'TRIP_IN_PROGRESS'
+    item.isTripActive ||
+      item.status === 'TRIP_IN_PROGRESS' ||
+      item.status === 'ACCEPTED' ||
+      item.status === 'IN_TRANSIT'
   );
-  const badgeLabel = tripActive
+  const badgeLabel = item.isTripActive || item.status === 'TRIP_IN_PROGRESS'
     ? 'TRIP IN PROGRESS'
     : item.status === 'WAITING_APPROVAL'
     ? 'WAITING APPROVAL'
@@ -543,6 +710,11 @@ function LoadCard({
             </View>
 
             <Text style={styles.vehicleText}>{item.vehicle}</Text>
+            {unit === 'EMPTIES' && item.empty_qty != null ? (
+              <Text style={styles.vehicleText}>
+                Empty: {item.empty_qty} · Defective: {item.defective_qty ?? 0}
+              </Text>
+            ) : null}
           </View>
         </View>
 
@@ -887,6 +1059,121 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 10,
     marginBottom: 12,
+  },
+  balanceBanner: {
+    backgroundColor: DS.card,
+    borderWidth: 1,
+    borderColor: DS.border,
+    borderRadius: RADIUS.md,
+    padding: 12,
+    marginBottom: 12,
+  },
+  balanceBannerTop: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  balanceBannerTitle: {
+    ...EYEBROW,
+    color: DS.textSecondary,
+    letterSpacing: 0.6,
+  },
+  balanceBannerTotal: {
+    ...TYPO.s2,
+    color: DS.red,
+  },
+  balanceSplitRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 14,
+    marginTop: 6,
+  },
+  balanceSplitText: {
+    ...TYPO.c1,
+    color: DS.textPrimary,
+    fontWeight: WEIGHT.medium,
+  },
+  balanceItemsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 8,
+  },
+  balanceItemChip: {
+    backgroundColor: DS.surface,
+    borderWidth: 1,
+    borderColor: DS.border,
+    borderRadius: RADIUS.sm,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  balanceItemText: {
+    ...TYPO.c2,
+    color: DS.textPrimary,
+  },
+  defectiveProducts: {
+    ...TYPO.c1,
+    color: DS.primary,
+    marginTop: 4,
+    fontWeight: WEIGHT.medium,
+  },
+  defectiveActionRow: {
+    flexDirection: 'row',
+    gap: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderTopWidth: 1,
+    borderTopColor: DS.divider,
+    backgroundColor: DS.surface,
+  },
+  defApproveBtn: {
+    flex: 1,
+    height: 36,
+    borderRadius: RADIUS.sm,
+    backgroundColor: DS.buttonGreen,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexDirection: 'row',
+    gap: 6,
+  },
+  defApproveText: {
+    ...TYPO.c2,
+    color: DS.white,
+  },
+  defEditBtn: {
+    flex: 1,
+    height: 36,
+    borderRadius: RADIUS.sm,
+    borderWidth: 1,
+    borderColor: DS.primary,
+    backgroundColor: DS.white,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexDirection: 'row',
+    gap: 6,
+  },
+  defEditText: {
+    ...TYPO.c2,
+    color: DS.primary,
+  },
+  defRejectBtn: {
+    flex: 1,
+    height: 36,
+    borderRadius: RADIUS.sm,
+    borderWidth: 1,
+    borderColor: DS.red,
+    backgroundColor: DS.white,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexDirection: 'row',
+    gap: 6,
+  },
+  defRejectText: {
+    ...TYPO.c2,
+    color: DS.red,
+  },
+  defBtnDisabled: {
+    opacity: 0.55,
   },
   statBox: {
     flex: 1,

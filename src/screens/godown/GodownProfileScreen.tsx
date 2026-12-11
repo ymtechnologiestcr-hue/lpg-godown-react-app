@@ -74,7 +74,9 @@ export default function GodownProfileScreen() {
     .join("")
     .substring(0, 2)
     .toUpperCase();
-  const profilePhone = user?.phone || "+91 9876543210";
+  const profilePhone = user?.phone || "";
+  const agencyName =
+    user?.agency_name || user?.company_name || "Agency";
 
   return (
     <ScreenContainer>
@@ -113,7 +115,7 @@ export default function GodownProfileScreen() {
               <Ionicons name="business-outline" size={16} color={DS.green} />
               <View>
                 <Text style={styles.infoLabel}>AGENCY</Text>
-                <Text style={styles.infoValue}>Sri Gas</Text>
+                <Text style={styles.infoValue}>{agencyName}</Text>
               </View>
             </View>
           </View>

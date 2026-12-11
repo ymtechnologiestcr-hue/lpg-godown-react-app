@@ -140,9 +140,11 @@ export default function PurchaseHomeScreen() {
               >
                 <View style={styles.etcTop}>
                   <View style={styles.etcShrink}>
-                    <Text style={styles.etcTitle}>Return Trip #{activeTrip.id}</Text>
+                    <Text style={styles.etcTitle}>
+                      Return Trip #{activeTrip.tripNumber ?? activeTrip.id}
+                    </Text>
                     <Text style={styles.etcMeta}>
-                      Load #{activeTrip.emptyLoad?.id || ''} · {activeTrip.emptyLoad?.vehicleNumber || ''}
+                      Load #{activeTrip.emptyLoad?.loadNumber ?? activeTrip.emptyLoad?.id ?? ''} · {activeTrip.emptyLoad?.vehicleNumber || ''}
                     </Text>
                   </View>
 
@@ -162,6 +164,13 @@ export default function PurchaseHomeScreen() {
                       Commercial: {activeTrip.emptyLoad.commercialQuantity}
                     </Text>
                   </View>
+                  {(activeTrip.emptyLoad.totalDefectiveQuantity ?? 0) > 0 ? (
+                    <View style={styles.etcCatChip}>
+                      <Text style={styles.etcCatText}>
+                        Defective: {activeTrip.emptyLoad.totalDefectiveQuantity}
+                      </Text>
+                    </View>
+                  ) : null}
                 </View>
 
                 <View style={styles.etcBottom}>
@@ -191,7 +200,7 @@ export default function PurchaseHomeScreen() {
               >
                 <View style={styles.activeBannerDot} />
                 <Text style={styles.activeBannerText}>
-                  Trip #{activeTrip.id}{' '}
+                  Trip #{activeTrip.tripNumber ?? activeTrip.id}{' '}
                   {activeTrip.status === 'WAITING_APPROVAL'
                     ? 'waiting approval'
                     : activeTrip.status === 'APPROVED'
@@ -264,7 +273,7 @@ export default function PurchaseHomeScreen() {
                       onPress={() => router.push('/purchase-trips' as any)}
                     >
                       <View>
-                        <Text style={styles.tripTitle}>Trip #{trip.id}</Text>
+                        <Text style={styles.tripTitle}>Trip #{trip.tripNumber ?? trip.id}</Text>
                         <Text style={styles.tripMeta}>
                           {trip.loads} loads - {trip.expenses} expenses
                         </Text>

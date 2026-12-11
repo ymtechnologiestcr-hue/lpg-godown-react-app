@@ -5,6 +5,7 @@ import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
 import {
   Alert,
+  DeviceEventEmitter,
   Image,
   KeyboardAvoidingView,
   Platform,
@@ -63,6 +64,8 @@ export default function PurchaseStartReturnTripScreen() {
         odometerReading: Number(odometerReading),
         odometerImageUri,
       });
+
+      DeviceEventEmitter.emit("PURCHASE_FLOW_UPDATED");
 
       // Navigate to the active trips screen or dashboard
       router.replace("/purchase/trips" as any);

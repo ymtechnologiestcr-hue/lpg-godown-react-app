@@ -9,17 +9,29 @@ import { AUTH_TOKEN_KEY, AUTH_USER_KEY } from '../../constants/auth';
 import { showToast } from '../../components/common/ToastManager';
 import { useAuth } from '../../context/AuthContext';
 import { DS, TYPO, EYEBROW, RADIUS, PALETTE, WEIGHT } from '../../constants/designSystem';
+import { getPurchaseBootstrap } from '../../services/purchaseService';
 
 export default function PurchaseProfileScreen() {
   const [user, setUser] = useState<any>(null);
+  const [agencyName, setAgencyName] = useState<string>('');
   const { logout } = useAuth();
 
   useEffect(() => {
     AsyncStorage.getItem(AUTH_USER_KEY).then((data) => {
       if (data) {
-        setUser(JSON.parse(data));
+        const parsed = JSON.parse(data);
+        setUser(parsed);
+        if (parsed?.agency_name || parsed?.company_name) {
+          setAgencyName(parsed.agency_name || parsed.company_name);
+        }
       }
     });
+    getPurchaseBootstrap()
+      .then((b) => {
+        const name = b?.manager?.agencyName || b?.manager?.companyName || '';
+        if (name) setAgencyName(name);
+      })
+      .catch(() => {});
   }, []);
 
   const handleSignOut = async () => {
@@ -36,7 +48,7 @@ export default function PurchaseProfileScreen() {
     .join("")
     .substring(0, 2)
     .toUpperCase();
-  const profilePhone = user?.phone ? `+91 ${user.phone}` : "+91 98765 43210";
+  const profilePhone = user?.phone ? `+91 ${user.phone}` : "";
   const profileRole = user?.role === 'PURCHASE_MANAGER' ? 'Purchase Manager' : 'Purchase Driver';
 
   return (
@@ -62,16 +74,16 @@ export default function PurchaseProfileScreen() {
           <View style={styles.sectionCard}>
             <Text style={styles.sectionLabel}>DRIVER DETAILS</Text>
 
-            <InfoRow icon="call-outline" label="Phone Number" value={profilePhone} />
-            <InfoRow icon="car-outline" label="Vehicle Number" value={user?.vehicleNumber || ""} />
-            <InfoRow icon="card-outline" label="Driver License" value={user?.driverLicense || ""} noBorder />
+            <InfoRow icon="business-outline" label="Agency" value={agencyName || "Gas Agency"} />
+            <InfoRow icon="call-outline" label="Phone Number" value={profilePhone || "-"} />
+            <InfoRow icon="car-outline" label="Vehicle Number" value={user?.vehicleNumber || "-"} />
+            <InfoRow icon="card-outline" label="Driver License" value={user?.driverLicense || "-"} noBorder />
           </View>
 
           <View style={styles.sectionCardSmallGap}>
             <Text style={styles.sectionLabel}>ACCOUNT</Text>
 
-            <InfoRow icon="card-outline" label="Bank Account" value="HDFC *** 7842" chevron />
-            <InfoRow icon="notifications-outline" label="Notifications" value="All enabled" chevron />
+            <InfoRow icon="notifications-outline" label="Notifications" value="Enabled" chevron />
             <InfoRow icon="shield-outline" label="Privacy & Security" value="" chevron />
             <InfoRow icon="help-circle-outline" label="Help & Support" value="" chevron noBorder />
           </View>
@@ -80,7 +92,7 @@ export default function PurchaseProfileScreen() {
             <Text style={styles.signOutText}>Sign Out</Text>
           </TouchableOpacity>
 
-          <Text style={styles.versionText}>Bharat Gas Logistics Driver App v2.4.1</Text>
+          <Text style={styles.versionText}>{agencyName ? `${agencyName} · Driver App` : "Purchase Driver App"}</Text>
         </View>
       </View>
     </ScreenContainer>

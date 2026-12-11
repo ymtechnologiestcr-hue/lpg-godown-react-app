@@ -234,6 +234,8 @@ export type PurchaseBootstrap = {
     id: number;
     name: string;
     companyName?: string | null;
+    agencyName?: string | null;
+    agencyNumber?: number | null;
     phone?: string | null;
     vehicleLabel: string;
   };
@@ -249,6 +251,7 @@ export type PurchaseBootstrap = {
 
 export type PurchaseTripSummary = {
   id: number;
+  tripNumber?: number;
   status:
     | "IN_PROGRESS"
     | "WAITING_APPROVAL"
@@ -276,7 +279,9 @@ export type PurchaseLoadItem = {
 
 export type PurchaseLoad = {
   id: number;
+  loadNumber?: number;
   tripId: number;
+  tripNumber?: number;
   productType: "DOMESTIC" | "COMMERCIAL" | "MIXED";
   invoiceUrl?: string | null;
   invoiceSource?: "CAMERA" | "GALLERY" | null;
@@ -303,6 +308,7 @@ export type PurchaseExpense = {
 
 export type PurchaseTripOverview = {
   id: number;
+  tripNumber?: number;
   tripType?: string;
   emptyLoadId?: number | null;
   emptyLoad?: EmptyCylinderLoad | null;
@@ -335,6 +341,7 @@ export type PurchaseDashboard = {
   activeTrip: PurchaseTripOverview | null;
   recentTrips: {
     id: number;
+    tripNumber?: number;
     loads: number;
     expenses: number;
     status: string;
@@ -344,8 +351,10 @@ export type PurchaseDashboard = {
 export type EmptyCylinderLoadStatus =
   | "PENDING"
   | "ACCEPTED"
+  | "IN_TRANSIT"
   | "REJECTED"
-  | "COMPLETED";
+  | "COMPLETED"
+  | "CANCELLED";
 
 export type PurchaseManagerOption = {
   id: number;
@@ -355,6 +364,7 @@ export type PurchaseManagerOption = {
 
 export type EmptyCylinderLoad = {
   id: number;
+  loadNumber?: number;
   vehicleNumber: string;
   ervNumber: string | null;
   assignedBy: string;
@@ -369,7 +379,12 @@ export type EmptyCylinderLoad = {
   domesticQuantity: number;
   commercialQuantity: number;
   totalDefectiveQuantity?: number;
-  tripId?: number;
+  domesticDefectiveQuantity?: number;
+  commercialDefectiveQuantity?: number;
+  tripId?: number | null;
+  tripNumber?: number | null;
+  canEdit?: boolean;
+  canCancel?: boolean;
 };
 
 export type EmptyCylinderLoadItem = {
@@ -378,10 +393,13 @@ export type EmptyCylinderLoadItem = {
   category: string;
   categoryName: string;
   quantity: number;
+  defectiveQuantity?: number;
 };
 
 export type EmptyCylinderLoadDetail = EmptyCylinderLoad & {
   purchaseManager: string;
+  purchaseManagerId?: number | null;
   domesticItems: EmptyCylinderLoadItem[];
   commercialItems: EmptyCylinderLoadItem[];
+  defectiveItems?: EmptyCylinderLoadItem[];
 };

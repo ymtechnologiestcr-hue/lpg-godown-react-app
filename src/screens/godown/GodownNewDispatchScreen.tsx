@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { isAxiosError } from 'axios';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
@@ -19,15 +19,25 @@ import AppHeader from '../../components/common/AppHeader';
 import ScreenContainer from '../../components/common/ScreenContainer';
 import { AUTH_USER_KEY } from '../../constants/auth';
 import { DS, TYPO, EYEBROW, RADIUS, WEIGHT } from '../../constants/designSystem';
-import { getDispatchableCylinderProducts } from '../../services/godownService';
+import {
+  getDispatchableCylinderProducts,
+  getGodownVehicles,
+  getStockOutLoadDetail,
+  type GodownVehicle,
+} from '../../services/godownService';
 import {
   createEmptyCylinderLoad,
   getPurchaseManagers,
+  updateEmptyCylinderLoad,
 } from '../../services/emptyCylinderLoadService';
 import type { PurchaseManagerOption } from '../../types';
 
 export default function GodownNewDispatchScreen() {
+  const { loadId } = useLocalSearchParams<{ loadId?: string }>();
+  const isEditMode = Boolean(loadId);
+
   const [managers, setManagers] = useState<PurchaseManagerOption[]>([]);
+  const [vehicles, setVehicles] = useState<GodownVehicle[]>([]);
   const [products, setProducts] = useState<any>({
     domestic: [],
     commercial: [],
@@ -36,6 +46,7 @@ export default function GodownNewDispatchScreen() {
   const [selectedManager, setSelectedManager] =
     useState<PurchaseManagerOption | null>(null);
   const [showDriverDropdown, setShowDriverDropdown] = useState(false);
+  const [showVehicleDropdown, setShowVehicleDropdown] = useState(false);
   const [erv, setErv] = useState('');
   const [vehicleNumber, setVehicleNumber] = useState('');
   const [quantities, setQuantities] = useState<Record<string, string>>({});
@@ -48,16 +59,46 @@ export default function GodownNewDispatchScreen() {
     try {
       setLoading(true);
 
-      const [managerData, productData] = await Promise.all([
-        getPurchaseManagers(),
+      const [managerData, productData, vehicleData] = await Promise.all([
+        getPurchaseManagers(true),
         getDispatchableCylinderProducts(),
+        getGodownVehicles().catch(() => []),
       ]);
 
       setManagers(managerData || []);
       setProducts(productData || { domestic: [], commercial: [] });
+      setVehicles(vehicleData || []);
 
-      if (managerData?.length) {
-        setSelectedManager(managerData[0]);
+      if (loadId) {
+        const detail = await getStockOutLoadDetail(loadId);
+        const matchedManager =
+          (managerData || []).find(
+            (m) =>
+              Number(m.id) === Number(detail?.purchaseManagerId) ||
+              m.name === detail?.driver
+          ) || managerData?.[0] || null;
+        setSelectedManager(matchedManager);
+        setErv(detail?.ervNumber || '');
+        setVehicleNumber(detail?.vehicle && detail.vehicle !== 'N/A' ? detail.vehicle : '');
+
+        const initQty: Record<string, string> = {};
+        for (const item of detail?.items || []) {
+          initQty[String(item.product_id)] = String(item.quantity || 0);
+        }
+        setQuantities(initQty);
+
+        const initDef: Record<string, string> = {};
+        for (const item of detail?.defective_items || []) {
+          initDef[String(item.product_id)] = String(item.quantity || 0);
+        }
+        setDefectiveQuantities(initDef);
+      } else {
+        if (managerData?.length) {
+          setSelectedManager(managerData[0]);
+        }
+        if (vehicleData?.length) {
+          setVehicleNumber(vehicleData[0].vehicleNumber);
+        }
       }
 
       const raw = await AsyncStorage.getItem(AUTH_USER_KEY);
@@ -75,7 +116,7 @@ export default function GodownNewDispatchScreen() {
 
   useEffect(() => {
     fetchInitialData();
-  }, []);
+  }, [loadId]);
 
   const allProducts = useMemo(
     () => [...(products.domestic || []), ...(products.commercial || [])],
@@ -122,8 +163,29 @@ export default function GodownNewDispatchScreen() {
     }));
   };
 
+  const isFormValid =
+    Boolean(selectedManager) &&
+    erv.trim().length > 0 &&
+    vehicleNumber.trim().length > 0 &&
+    (totalEmpty > 0 || totalDefective > 0);
+
   const handleSubmit = async () => {
-    if (!selectedManager || (totalEmpty <= 0 && totalDefective <= 0)) return;
+    if (!selectedManager) {
+      Alert.alert('Required', 'Please select a Purchase Driver.');
+      return;
+    }
+    if (!erv.trim()) {
+      Alert.alert('ERV Required', 'ERV Number is mandatory before dispatching.');
+      return;
+    }
+    if (!vehicleNumber.trim()) {
+      Alert.alert('Vehicle Required', 'Please select a vehicle number.');
+      return;
+    }
+    if (totalEmpty <= 0 && totalDefective <= 0) {
+      Alert.alert('Quantities Required', 'Enter at least one empty or defective cylinder quantity.');
+      return;
+    }
 
     try {
       setSubmitting(true);
@@ -136,23 +198,38 @@ export default function GodownNewDispatchScreen() {
         }))
         .filter((item) => item.quantity > 0 || item.defective_quantity > 0);
 
-      await createEmptyCylinderLoad({
-        assigned_by: assignedBy,
-        purchase_manager_id: selectedManager.id,
-        vehicle_number: vehicleNumber.trim() || null,
-        erv_number: erv.trim() || null,
-        items,
-      });
+      if (isEditMode && loadId) {
+        await updateEmptyCylinderLoad(loadId, {
+          purchase_manager_id: selectedManager.id,
+          vehicle_number: vehicleNumber.trim(),
+          erv_number: erv.trim(),
+          items,
+        });
+      } else {
+        await createEmptyCylinderLoad({
+          assigned_by: assignedBy,
+          purchase_manager_id: selectedManager.id,
+          vehicle_number: vehicleNumber.trim(),
+          erv_number: erv.trim(),
+          items,
+        });
+      }
 
       DeviceEventEmitter.emit('NEW_STOCK_OUT');
+      DeviceEventEmitter.emit('PURCHASE_FLOW_UPDATED');
 
-      Alert.alert('Success', 'Cylinder load dispatched to purchase driver');
+      Alert.alert(
+        'Success',
+        isEditMode
+          ? 'Empty/Defective dispatch updated successfully'
+          : 'Cylinder load dispatched to purchase driver'
+      );
       router.back();
     } catch (error) {
       const message =
         isAxiosError(error) && error.response?.data?.message
           ? String(error.response.data.message)
-          : 'Failed to dispatch cylinder load';
+          : 'Failed to save cylinder load';
       Alert.alert('Error', message);
     } finally {
       setSubmitting(false);
@@ -232,27 +309,67 @@ export default function GodownNewDispatchScreen() {
           </View>
         )}
 
-        <Text style={styles.label}>ERV NUMBER</Text>
+        <Text style={styles.label}>ERV NUMBER *</Text>
 
         <TextInput
           style={styles.input}
-          placeholder="Enter 10-digit ERV number"
+          placeholder="Enter mandatory ERV number"
           placeholderTextColor={DS.textTertiary}
           value={erv}
           onChangeText={setErv}
-          keyboardType="numeric"
-        />
-
-        <Text style={styles.label}>VEHICLE NUMBER</Text>
-
-        <TextInput
-          style={styles.input}
-          placeholder="Enter vehicle number"
-          placeholderTextColor={DS.textTertiary}
-          value={vehicleNumber}
-          onChangeText={setVehicleNumber}
           autoCapitalize="characters"
         />
+
+        <Text style={styles.label}>VEHICLE NUMBER *</Text>
+
+        {vehicles.length > 0 ? (
+          <>
+            <TouchableOpacity
+              style={[styles.input, { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }]}
+              activeOpacity={0.85}
+              onPress={() => setShowVehicleDropdown((prev) => !prev)}
+            >
+              <Text style={styles.inputText}>
+                {vehicleNumber || 'Select Vehicle Number'}
+              </Text>
+              <Ionicons
+                name={showVehicleDropdown ? 'chevron-up' : 'chevron-down'}
+                size={18}
+                color={DS.textSecondary}
+              />
+            </TouchableOpacity>
+
+            {showVehicleDropdown && (
+              <View style={styles.dropdown}>
+                {vehicles.map((v) => (
+                  <TouchableOpacity
+                    key={v.id}
+                    style={styles.dropdownItem}
+                    onPress={() => {
+                      setVehicleNumber(v.vehicleNumber);
+                      setShowVehicleDropdown(false);
+                    }}
+                  >
+                    <Text style={styles.dropdownText}>
+                      {vehicleNumber === v.vehicleNumber ? '✓ ' : ''}
+                      {v.vehicleNumber}
+                      {v.driverName ? ` (${v.driverName})` : ''}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            )}
+          </>
+        ) : (
+          <TextInput
+            style={styles.input}
+            placeholder="Enter vehicle number"
+            placeholderTextColor={DS.textTertiary}
+            value={vehicleNumber}
+            onChangeText={setVehicleNumber}
+            autoCapitalize="characters"
+          />
+        )}
 
         <Text style={styles.label}>DOMESTIC EMPTIES</Text>
 
@@ -358,18 +475,20 @@ export default function GodownNewDispatchScreen() {
         <TouchableOpacity
           style={[
             styles.submitButton,
-            ((totalEmpty === 0 && totalDefective === 0) || !selectedManager) && styles.disabledButton,
+            !isFormValid && styles.disabledButton,
           ]}
           activeOpacity={0.85}
           onPress={handleSubmit}
-          disabled={(totalEmpty === 0 && totalDefective === 0) || !selectedManager || submitting}
+          disabled={!isFormValid || submitting}
         >
           {submitting ? (
             <ActivityIndicator color={DS.white} />
           ) : (
             <>
               <Ionicons name="checkmark" size={18} color={DS.white} />
-              <Text style={styles.submitText}>Confirm the Return</Text>
+              <Text style={styles.submitText}>
+                {isEditMode ? 'Save Dispatch Changes' : 'Confirm the Return'}
+              </Text>
             </>
           )}
         </TouchableOpacity>

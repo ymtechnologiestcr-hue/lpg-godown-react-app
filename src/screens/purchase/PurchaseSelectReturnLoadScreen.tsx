@@ -1,75 +1,184 @@
 import { Ionicons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { router } from "expo-router";
-import { useEffect, useState } from "react";
+import { router, useFocusEffect } from "expo-router";
+import { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
+  DeviceEventEmitter,
   FlatList,
+  RefreshControl,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from "react-native";
 import { AUTH_USER_KEY } from "../../constants/auth";
-import { DS, RADIUS, TYPO } from "../../constants/designSystem";
-import { getEmptyCylinderLoads } from "../../services/emptyCylinderLoadService";
+import { DS, PALETTE, RADIUS, TYPO, WEIGHT } from "../../constants/designSystem";
+import {
+  acceptEmptyCylinderLoad,
+  getEmptyCylinderLoads,
+} from "../../services/emptyCylinderLoadService";
 import type { EmptyCylinderLoad } from "../../types";
 
 export default function PurchaseSelectReturnLoadScreen() {
   const [loads, setLoads] = useState<EmptyCylinderLoad[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [busyLoadId, setBusyLoadId] = useState<number | null>(null);
 
-  useEffect(() => {
-    const fetchLoads = async () => {
-      try {
-        const rawUser = await AsyncStorage.getItem(AUTH_USER_KEY);
-        const parsedUser = rawUser ? JSON.parse(rawUser) : null;
-        const localUserId = Number(parsedUser?.id);
-
-        if (!localUserId) return;
-
-        const data = await getEmptyCylinderLoads({
-          purchaseManagerId: localUserId,
-          status: "ACCEPTED",
-        });
-
-        // Filter out loads that already have an active/completed trip associated with them
-        // (Assuming the backend now returns tripId in the payload)
-        const availableLoads = data.filter((load) => !load.tripId);
-        setLoads(availableLoads);
-      } catch (error) {
-        console.error("Failed to load empty cylinder loads:", error);
-      } finally {
-        setLoading(false);
+  const fetchLoads = useCallback(async (withRefresh = false) => {
+    try {
+      if (withRefresh) {
+        setRefreshing(true);
+      } else {
+        setLoading(true);
       }
-    };
-    fetchLoads();
+
+      const rawUser = await AsyncStorage.getItem(AUTH_USER_KEY);
+      const parsedUser = rawUser ? JSON.parse(rawUser) : null;
+      const localUserId = Number(parsedUser?.id);
+
+      if (!localUserId) return;
+
+      const data = await getEmptyCylinderLoads(
+        { purchaseManagerId: localUserId },
+        true,
+      );
+
+      // Show unassigned active loads (both PENDING awaiting driver accept and already ACCEPTED)
+      const availableLoads = data.filter(
+        (load) =>
+          !load.tripId &&
+          (load.status === "PENDING" || load.status === "ACCEPTED"),
+      );
+      setLoads(availableLoads);
+    } catch (error) {
+      console.error("Failed to load empty cylinder loads:", error);
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
   }, []);
 
-  const renderItem = ({ item }: { item: EmptyCylinderLoad }) => (
-    <TouchableOpacity
-      style={styles.card}
-      onPress={() =>
-        router.push({
-          pathname: "/purchase/start-return-trip",
-          params: { loadId: item.id },
-        } as any)
-      }
-    >
-      <View style={styles.cardHeader}>
-        <Text style={styles.cardTitle}>Load #{item.id}</Text>
-      </View>
-      <View style={styles.cardBody}>
-        <Text style={styles.detailText}>Vehicle: {item.vehicleNumber}</Text>
-        <Text style={styles.detailText}>
-          Total Empties: {item.totalQuantity}
-        </Text>
-        <Text style={styles.detailText}>
-          Total Defectives: {item.totalDefectiveQuantity}
-        </Text>
-      </View>
-    </TouchableOpacity>
+  useFocusEffect(
+    useCallback(() => {
+      fetchLoads(true);
+    }, [fetchLoads]),
   );
+
+  useEffect(() => {
+    const subscription = DeviceEventEmitter.addListener(
+      "PURCHASE_FLOW_UPDATED",
+      () => fetchLoads(true),
+    );
+    return () => subscription.remove();
+  }, [fetchLoads]);
+
+  const handleSelectLoad = async (item: EmptyCylinderLoad) => {
+    if (item.status === "ACCEPTED") {
+      router.push({
+        pathname: "/purchase/start-return-trip",
+        params: { loadId: item.id },
+      } as any);
+      return;
+    }
+
+    try {
+      setBusyLoadId(item.id);
+      await acceptEmptyCylinderLoad(item.id);
+      DeviceEventEmitter.emit("PURCHASE_FLOW_UPDATED");
+      router.push({
+        pathname: "/purchase/start-return-trip",
+        params: { loadId: item.id },
+      } as any);
+    } catch (error: any) {
+      Alert.alert(
+        "Unable to accept load",
+        error?.response?.data?.message || "Please try again.",
+      );
+    } finally {
+      setBusyLoadId(null);
+    }
+  };
+
+  const renderItem = ({ item }: { item: EmptyCylinderLoad }) => {
+    const isPending = item.status === "PENDING";
+    const defectiveTotal = Number(item.totalDefectiveQuantity || 0);
+    const isBusy = busyLoadId === item.id;
+
+    return (
+      <View style={styles.card}>
+        <TouchableOpacity
+          activeOpacity={0.85}
+          disabled={isBusy}
+          onPress={() => handleSelectLoad(item)}
+        >
+          <View style={styles.cardHeader}>
+            <View>
+              <Text style={styles.cardTitle}>
+                Load #{item.loadNumber ?? item.id}
+              </Text>
+              {item.ervNumber ? (
+                <Text style={styles.subText}>ERV: {item.ervNumber}</Text>
+              ) : null}
+            </View>
+            <View
+              style={[
+                styles.statusBadge,
+                { backgroundColor: isPending ? DS.orangeSoft : DS.greenSoft },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.statusBadgeText,
+                  { color: isPending ? DS.orangeText : PALETTE.green600 },
+                ]}
+              >
+                {isPending ? "PENDING ACCEPTANCE" : "ACCEPTED"}
+              </Text>
+            </View>
+          </View>
+
+          <View style={styles.cardBody}>
+            <Text style={styles.detailText}>Vehicle: {item.vehicleNumber}</Text>
+            <Text style={styles.detailText}>
+              Total Empties: {item.totalQuantity} (Dom: {item.domesticQuantity}, Com: {item.commercialQuantity})
+            </Text>
+            <Text style={styles.detailText}>
+              Total Defectives: {defectiveTotal}
+              {defectiveTotal > 0
+                ? ` (Dom: ${item.domesticDefectiveQuantity ?? 0}, Com: ${item.commercialDefectiveQuantity ?? 0})`
+                : ""}
+            </Text>
+          </View>
+        </TouchableOpacity>
+
+        <View style={styles.cardActions}>
+          <TouchableOpacity
+            style={styles.detailButton}
+            onPress={() => router.push(`/purchase/empty-load/${item.id}` as any)}
+          >
+            <Text style={styles.detailButtonText}>View Details</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[styles.acceptButton, isBusy && styles.disabledButton]}
+            disabled={isBusy}
+            onPress={() => handleSelectLoad(item)}
+          >
+            {isBusy ? (
+              <ActivityIndicator size="small" color={DS.white} />
+            ) : (
+              <Text style={styles.acceptButtonText}>
+                {isPending ? "Accept & Start Trip" : "Start Return Trip"}
+              </Text>
+            )}
+          </TouchableOpacity>
+        </View>
+      </View>
+    );
+  };
 
   return (
     <View style={styles.screen}>
@@ -88,7 +197,7 @@ export default function PurchaseSelectReturnLoadScreen() {
       ) : loads.length === 0 ? (
         <View style={styles.emptyState}>
           <Text style={styles.emptyStateText}>
-            No pending accepted loads to return.
+            No pending or accepted loads available to return.
           </Text>
         </View>
       ) : (
@@ -96,6 +205,12 @@ export default function PurchaseSelectReturnLoadScreen() {
           data={loads}
           keyExtractor={(item) => item.id.toString()}
           contentContainerStyle={styles.listContainer}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={() => fetchLoads(true)}
+            />
+          }
           renderItem={renderItem}
         />
       )}
@@ -122,10 +237,54 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: DS.border,
   },
-  cardHeader: { marginBottom: 8 },
+  cardHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "flex-start",
+    gap: 8,
+    marginBottom: 8,
+  },
   cardTitle: { ...TYPO.s2, color: DS.textPrimary },
+  subText: { ...TYPO.c1, color: DS.textSecondary, marginTop: 2 },
+  statusBadge: {
+    borderRadius: RADIUS.pill,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  statusBadgeText: {
+    ...TYPO.c3,
+    fontWeight: WEIGHT.semibold,
+  },
   cardBody: { gap: 4 },
   detailText: { ...TYPO.c1, color: DS.textSecondary },
+  cardActions: {
+    flexDirection: "row",
+    gap: 10,
+    marginTop: 12,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: DS.border,
+  },
+  detailButton: {
+    flex: 1,
+    height: 40,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    borderColor: DS.border,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  detailButtonText: { ...TYPO.c2, color: DS.textPrimary },
+  acceptButton: {
+    flex: 1.4,
+    height: 40,
+    borderRadius: RADIUS.md,
+    backgroundColor: DS.primary,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  acceptButtonText: { ...TYPO.c2, color: DS.white },
+  disabledButton: { opacity: 0.6 },
   emptyState: { padding: 32, alignItems: "center" },
   emptyStateText: { ...TYPO.b3, color: DS.textTertiary },
 });

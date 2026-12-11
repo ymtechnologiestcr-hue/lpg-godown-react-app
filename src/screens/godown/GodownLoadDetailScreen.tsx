@@ -1,5 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import * as FileSystem from "expo-file-system/legacy";
+import * as MediaLibrary from "expo-media-library";
 import { router, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import {
@@ -218,24 +219,90 @@ export default function GodownLoadDetailScreen() {
         throw new Error("Could not fetch invoice photo for download");
       }
 
-      // Download to app documents/cache directory
+      // Native mobile download: fetch via direct URL or authenticated proxy into local cache,
+      // then save directly to MediaLibrary (Photos/Downloads) with StorageAccessFramework / Share fallback.
       const targetDir = FileSystem.documentDirectory ?? FileSystem.cacheDirectory ?? "";
       const localUri = `${targetDir}${fileName}`;
-      const downloadedFile = await FileSystem.downloadAsync(
-        invoiceImageUrl,
-        localUri,
-      );
-      if (downloadedFile.status < 200 || downloadedFile.status >= 300) {
-        throw new Error(
-          `Invoice download failed with status ${downloadedFile.status}`,
-        );
+      const token = await getCachedAuthToken();
+      const proxyUrl = `${API_BASE_URL}/upload/download?url=${encodeURIComponent(invoiceImageUrl)}&filename=${encodeURIComponent(fileName)}`;
+
+      let downloadedUri: string | null = null;
+      const nativeCandidates: Array<{ uri: string; headers?: Record<string, string> }> = [
+        { uri: invoiceImageUrl },
+        {
+          uri: proxyUrl,
+          headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+        },
+      ];
+
+      for (const candidate of nativeCandidates) {
+        try {
+          const result = await FileSystem.downloadAsync(candidate.uri, localUri, {
+            headers: candidate.headers,
+          });
+          if (result.status >= 200 && result.status < 300) {
+            downloadedUri = result.uri;
+            break;
+          }
+        } catch {
+          // Try next source
+        }
       }
 
-      // Share the file so user can save it to Downloads or other locations
+      if (!downloadedUri) {
+        throw new Error("Could not download invoice image");
+      }
+
+      const ext = (fileName.split(".").pop() || "jpg").toLowerCase();
+      const isImageFile = ["jpg", "jpeg", "png", "webp", "heic"].includes(ext);
+
+      if (isImageFile) {
+        try {
+          const perm = await MediaLibrary.requestPermissionsAsync(true);
+          if (perm.granted) {
+            await MediaLibrary.saveToLibraryAsync(downloadedUri);
+            Alert.alert("Downloaded", "Invoice image has been saved to your device Gallery / Downloads.");
+            return;
+          }
+        } catch {
+          // Fall through to SAF / Share fallback
+        }
+      }
+
+      if (Platform.OS === "android" && FileSystem.StorageAccessFramework) {
+        try {
+          const safPerm =
+            await FileSystem.StorageAccessFramework.requestDirectoryPermissionsAsync();
+          if (safPerm.granted) {
+            const base64 = await FileSystem.readAsStringAsync(downloadedUri, {
+              encoding: FileSystem.EncodingType.Base64,
+            });
+            const mime =
+              ext === "png"
+                ? "image/png"
+                : ext === "pdf"
+                ? "application/pdf"
+                : "image/jpeg";
+            const destUri =
+              await FileSystem.StorageAccessFramework.createFileAsync(
+                safPerm.directoryUri,
+                fileName,
+                mime,
+              );
+            await FileSystem.writeAsStringAsync(destUri, base64, {
+              encoding: FileSystem.EncodingType.Base64,
+            });
+            Alert.alert("Downloaded", "Invoice file saved to the selected folder.");
+            return;
+          }
+        } catch {
+          // Fall through to Share fallback
+        }
+      }
+
       await Share.share({
-        url: downloadedFile.uri,
-        title: "Invoice Photo",
-        message: "Save invoice to Downloads",
+        url: downloadedUri,
+        title: fileName,
       });
     } catch (error) {
       console.log("Invoice download error:", error);
@@ -286,12 +353,14 @@ export default function GodownLoadDetailScreen() {
             label="DRIVER"
             value={loadData.driver}
           />
-          <InfoRow icon="cube-outline" label="DEPOT" value={loadData.depot} />
+          {loadData.depot ? (
+            <InfoRow icon="cube-outline" label="DEPOT" value={loadData.depot} />
+          ) : null}
           {loadData.tripId ? (
             <InfoRow
               icon="navigate-outline"
               label="TRIP"
-              value={`#${loadData.tripId} (${
+              value={`#${loadData.tripNumber ?? loadData.tripId} (${
                 isTripActive ? "IN PROGRESS" : "COMPLETED"
               })`}
             />
@@ -303,7 +372,7 @@ export default function GodownLoadDetailScreen() {
             <Ionicons name="time-outline" size={20} color={DS.orangeText} />
             <View style={styles.tripAlertTextContainer}>
               <Text style={styles.tripAlertTitle}>
-                Purchase Trip #{loadData.tripId} In Progress
+                Purchase Trip #{loadData.tripNumber ?? loadData.tripId} In Progress
               </Text>
               <Text style={styles.tripAlertDesc}>
                 Stock approval is disabled while the trip is active. The purchase driver must complete End Trip before stock can be approved.

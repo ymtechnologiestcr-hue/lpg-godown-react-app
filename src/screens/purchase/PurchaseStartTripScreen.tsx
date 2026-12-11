@@ -29,10 +29,16 @@ import {
   WEIGHT,
 } from "../../constants/designSystem";
 import {
+  createPurchaseExpense,
   getPurchaseBootstrap,
   startPurchaseTrip,
+  uploadSupportingDocument,
 } from "../../services/purchaseService";
+import AddPurchaseExpenseModal, {
+  type StagedExpenseInput,
+} from "../../components/purchase/AddPurchaseExpenseModal";
 import type { PurchaseBootstrap, PurchaseTripOverview } from "../../types";
+import { resolveMediaUrl } from "../../utils/mediaUrl";
 
 export default function PurchaseStartTripScreen() {
   const [bootstrap, setBootstrap] = useState<PurchaseBootstrap | null>(null);
@@ -40,6 +46,8 @@ export default function PurchaseStartTripScreen() {
   const [loading, setLoading] = useState(true);
   const [odometerReading, setOdometerReading] = useState("");
   const [odometerImageUri, setOdometerImageUri] = useState<string | null>(null);
+  const [stagedExpenses, setStagedExpenses] = useState<StagedExpenseInput[]>([]);
+  const [expenseModalVisible, setExpenseModalVisible] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
@@ -110,6 +118,28 @@ export default function PurchaseStartTripScreen() {
         odometerReading: Number(odometerReading || 0),
         odometerImageUri, // Pass the local URI directly to the service
       });
+
+      if (stagedExpenses.length > 0) {
+        for (const expense of stagedExpenses) {
+          try {
+            let uploadedBillUrl: string | null = null;
+            if (expense.billUri) {
+              const uploaded = await uploadSupportingDocument(expense.billUri);
+              uploadedBillUrl = resolveMediaUrl(uploaded) ?? uploaded;
+            }
+            await createPurchaseExpense({
+              category: expense.category,
+              description: expense.description || null,
+              amount: expense.amount,
+              createdBy: managerId,
+              billUrl: uploadedBillUrl,
+              tripId: trip?.id ?? null,
+            });
+          } catch (expenseErr) {
+            console.log("Failed to log staged trip expense:", expenseErr);
+          }
+        }
+      }
 
       DeviceEventEmitter.emit("PURCHASE_FLOW_UPDATED");
       router.replace({
@@ -214,6 +244,49 @@ export default function PurchaseStartTripScreen() {
           )}
         </TouchableOpacity>
 
+        <View style={styles.expenseCard}>
+          <View style={styles.expenseHeaderRow}>
+            <View>
+              <Text style={styles.expenseHeaderTitle}>TRIP EXPENSES (OPTIONAL)</Text>
+              <Text style={styles.expenseHeaderHint}>
+                Add diesel, toll, bata or food expenses right here
+              </Text>
+            </View>
+            <TouchableOpacity
+              style={styles.addExpenseButton}
+              onPress={() => setExpenseModalVisible(true)}
+            >
+              <Ionicons name="add" size={16} color={DS.white} />
+              <Text style={styles.addExpenseButtonText}>Add Expense</Text>
+            </TouchableOpacity>
+          </View>
+
+          {stagedExpenses.length > 0 ? (
+            <View style={styles.stagedList}>
+              {stagedExpenses.map((item, idx) => (
+                <View key={`${item.category}-${idx}`} style={styles.stagedItem}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.stagedTitle}>{item.category}</Text>
+                    {item.description ? (
+                      <Text style={styles.stagedNote}>{item.description}</Text>
+                    ) : null}
+                  </View>
+                  <Text style={styles.stagedAmount}>
+                    ₹{item.amount.toLocaleString("en-IN")}
+                  </Text>
+                  <TouchableOpacity
+                    onPress={() =>
+                      setStagedExpenses((prev) => prev.filter((_, i) => i !== idx))
+                    }
+                  >
+                    <Ionicons name="trash-outline" size={18} color={DS.red} />
+                  </TouchableOpacity>
+                </View>
+              ))}
+            </View>
+          ) : null}
+        </View>
+
         <View style={styles.noticeCard}>
           <Ionicons
             name="checkmark-circle-outline"
@@ -248,6 +321,15 @@ export default function PurchaseStartTripScreen() {
         </TouchableOpacity>
         </View>
       </ScrollView>
+
+      <AddPurchaseExpenseModal
+        visible={expenseModalVisible}
+        onClose={() => setExpenseModalVisible(false)}
+        userId={bootstrap?.manager?.id ?? storedUserId}
+        onStageExpense={(expense) =>
+          setStagedExpenses((prev) => [...prev, expense])
+        }
+      />
     </KeyboardAvoidingView>
   );
 }
@@ -344,6 +426,72 @@ const styles = StyleSheet.create({
   capturePreview: {
     width: "100%",
     height: 220,
+  },
+  expenseCard: {
+    marginTop: 18,
+    backgroundColor: DS.surface,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    borderColor: DS.border,
+    padding: 14,
+  },
+  expenseHeaderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
+  },
+  expenseHeaderTitle: {
+    ...EYEBROW,
+    color: DS.textTertiary,
+    letterSpacing: 0.6,
+  },
+  expenseHeaderHint: {
+    ...TYPO.c1,
+    color: DS.textSecondary,
+    marginTop: 2,
+  },
+  addExpenseButton: {
+    backgroundColor: DS.primary,
+    borderRadius: RADIUS.md,
+    paddingHorizontal: 12,
+    height: 36,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+  },
+  addExpenseButtonText: {
+    ...TYPO.c2,
+    color: DS.white,
+  },
+  stagedList: {
+    marginTop: 12,
+    gap: 8,
+    borderTopWidth: 1,
+    borderTopColor: DS.border,
+    paddingTop: 10,
+  },
+  stagedItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    backgroundColor: DS.card,
+    padding: 10,
+    borderRadius: RADIUS.sm,
+    borderWidth: 1,
+    borderColor: DS.border,
+  },
+  stagedTitle: {
+    ...TYPO.c2,
+    color: DS.textPrimary,
+  },
+  stagedNote: {
+    ...TYPO.c1,
+    color: DS.textSecondary,
+  },
+  stagedAmount: {
+    ...TYPO.s2,
+    color: DS.textPrimary,
   },
   noticeCard: {
     marginTop: 18,

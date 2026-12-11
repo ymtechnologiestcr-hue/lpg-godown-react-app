@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
-import { router } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useFocusEffect, router } from 'expo-router';
+import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   DeviceEventEmitter,
@@ -96,9 +96,13 @@ export default function PurchaseLoadsScreen() {
     }
   };
 
-  useEffect(() => {
-    fetchData();
+  useFocusEffect(
+    useCallback(() => {
+      fetchData(true);
+    }, []),
+  );
 
+  useEffect(() => {
     const subscription = DeviceEventEmitter.addListener(
       'PURCHASE_FLOW_UPDATED',
       () => {
@@ -205,7 +209,7 @@ function CylinderLoadsList({
         {activeTrip ? (
           <View style={styles.activeTripCard}>
             <Text style={styles.activeTripLabel}>ACTIVE TRIP</Text>
-            <Text style={styles.activeTripTitle}>Trip #{activeTrip.id}</Text>
+            <Text style={styles.activeTripTitle}>Trip #{activeTrip.tripNumber ?? activeTrip.id}</Text>
             <Text style={styles.activeTripMeta}>
               {activeTrip.loads.length} loads - {activeTrip.expenses.length} expenses
             </Text>
@@ -227,7 +231,7 @@ function CylinderLoadsList({
               >
                 <View style={styles.loadCardTop}>
                   <View>
-                    <Text style={styles.loadTitle}>Load #{load.id}</Text>
+                    <Text style={styles.loadTitle}>Load #{load.loadNumber ?? load.id}</Text>
                     <Text style={styles.loadMeta}>
                       {load.productType} - {load.itemsCount ?? 0} items
                     </Text>
@@ -300,7 +304,7 @@ function EmptyLoadsList({ emptyLoads }: { emptyLoads: EmptyCylinderLoad[] }) {
           >
             <View style={styles.loadCardTop}>
               <View style={styles.flexShrink}>
-                <Text style={styles.loadTitle}>Load #{load.id}</Text>
+                <Text style={styles.loadTitle}>Load #{load.loadNumber ?? load.id}</Text>
                 <Text style={styles.loadMeta}>
                   {formatDateTime(load.dispatchedAt)}
                 </Text>
@@ -329,12 +333,19 @@ function EmptyLoadsList({ emptyLoads }: { emptyLoads: EmptyCylinderLoad[] }) {
                   Commercial: {load.commercialQuantity}
                 </Text>
               </View>
+              <View style={styles.categoryChip}>
+                <Text style={styles.categoryChipText}>
+                  Defective: {load.totalDefectiveQuantity ?? 0}
+                </Text>
+              </View>
             </View>
 
             <View style={styles.loadCardBottom}>
               <View>
-                <Text style={styles.loadHint}>Total empties</Text>
-                <Text style={styles.loadQty}>{load.totalQuantity}</Text>
+                <Text style={styles.loadHint}>
+                  Empties: {load.totalQuantity} · Defectives: {load.totalDefectiveQuantity ?? 0}
+                </Text>
+                <Text style={styles.loadQty}>{load.totalQuantity + (load.totalDefectiveQuantity ?? 0)}</Text>
               </View>
 
               <Ionicons

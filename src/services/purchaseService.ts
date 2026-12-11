@@ -8,7 +8,7 @@ import type {
   PurchaseTripSummary,
 } from "../types";
 import api, { API_BASE_URL } from "./api";
-import { fetchCachedQuery } from "./queryClient";
+import { fetchCachedQuery, queryClient } from "./queryClient";
 
 import { Platform } from "react-native";
 import { getCachedAuthToken } from "./storage/appStorageCache";
@@ -106,6 +106,7 @@ export const startEmptyCylinderTrip = async (payload: {
   }
 
   const res = await fetchUpload("/upload/odometer", formData);
+  queryClient.invalidateQueries({ queryKey: ["purchase"] });
   return res.data;
 };
 
@@ -171,6 +172,7 @@ export const startPurchaseTrip = async (payload: {
   }
 
   const res = await fetchUpload("/upload/odometer", formData);
+  queryClient.invalidateQueries({ queryKey: ["purchase"] });
   return res.data;
 };
 
@@ -231,6 +233,8 @@ export const submitPurchaseTrip = async (payload: {
   }
 
   const res = await fetchUpload("/upload/odometer", formData);
+  queryClient.invalidateQueries({ queryKey: ["purchase"] });
+  queryClient.invalidateQueries({ queryKey: ["empty-cylinder-loads"] });
   return res.data;
 };
 
@@ -299,6 +303,7 @@ export const createPurchaseLoad = async (payload: {
     "/purchase/loads",
     payload,
   );
+  queryClient.invalidateQueries({ queryKey: ["purchase"] });
   return res.data.data;
 };
 
@@ -313,6 +318,7 @@ export const updatePurchaseLoad = async (
     `/purchase/loads/${loadId}`,
     payload,
   );
+  queryClient.invalidateQueries({ queryKey: ["purchase"] });
   return res.data.data;
 };
 
@@ -328,11 +334,13 @@ export const attachPurchaseLoadInvoice = async (
     `/purchase/loads/${loadId}/invoice`,
     payload,
   );
+  queryClient.invalidateQueries({ queryKey: ["purchase"] });
   return res.data.data;
 };
 
 export const cancelPurchaseLoad = async (loadId: string | number) => {
   const res = await api.put(`/purchase/loads/${loadId}/cancel`);
+  queryClient.invalidateQueries({ queryKey: ["purchase"] });
   return res.data;
 };
 
@@ -356,11 +364,13 @@ export const createPurchaseExpense = async (payload: {
   amount: number;
   createdBy: number;
   billUrl: string | null;
+  tripId?: number | null;
 }) => {
   const res = await api.post<{ success: boolean; data: PurchaseExpense }>(
     "/expenses",
     payload,
   );
+  queryClient.invalidateQueries({ queryKey: ["purchase"] });
   return res.data.data;
 };
 

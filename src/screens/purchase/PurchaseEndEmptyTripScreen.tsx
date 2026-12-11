@@ -2,7 +2,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { isAxiosError } from "axios";
 import * as ImagePicker from "expo-image-picker";
 import { router, useLocalSearchParams } from "expo-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -18,6 +18,7 @@ import {
   View,
 } from "react-native";
 
+import AddPurchaseExpenseModal from "../../components/purchase/AddPurchaseExpenseModal";
 import {
   DS,
   EYEBROW,
@@ -26,27 +27,38 @@ import {
   TYPO,
   WEIGHT,
 } from "../../constants/designSystem";
-import { submitPurchaseTrip } from "../../services/purchaseService";
+import { getPurchaseBootstrap, submitPurchaseTrip } from "../../services/purchaseService";
 import { showToast } from "../../components/common/ToastManager";
 
 // Closes an empty-cylinder trip in one step: end odometer (required) plus the
 // optional IOC invoice. There is no approval gate — this completes the trip and
 // the godown load together, so the godown manager sees it as completed at once.
 export default function PurchaseEndEmptyTripScreen() {
-  const { tripId, loadId, startKm } = useLocalSearchParams<{
+  const { tripId, tripNumber, loadId, startKm } = useLocalSearchParams<{
     tripId?: string;
+    tripNumber?: string;
     loadId?: string;
     startKm?: string;
   }>();
 
   const numericTripId = Number(tripId);
+  const displayTripNumber = Number(tripNumber || tripId || 0);
   const numericLoadId = Number(loadId);
   const numericStartKm = Number(startKm || 0);
 
+  const [managerId, setManagerId] = useState<number | null>(null);
   const [odometerReading, setOdometerReading] = useState("");
   const [odometerImageUri, setOdometerImageUri] = useState<string | null>(null);
   const [invoiceUri, setInvoiceUri] = useState<string | null>(null);
+  const [expenseModalVisible, setExpenseModalVisible] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [completed, setCompleted] = useState(false);
+
+  useEffect(() => {
+    getPurchaseBootstrap()
+      .then((data) => setManagerId(data?.manager?.id ?? null))
+      .catch(() => {});
+  }, []);
 
   const pickImage = async (
     source: "camera" | "gallery",
@@ -88,7 +100,8 @@ export default function PurchaseEndEmptyTripScreen() {
     !!numericTripId &&
     parsedReading > 0 &&
     !!odometerImageUri &&
-    !readingBelowStart;
+    !readingBelowStart &&
+    !completed;
 
   const handleSubmit = async () => {
     if (!numericTripId) {
@@ -120,6 +133,7 @@ export default function PurchaseEndEmptyTripScreen() {
       });
 
       DeviceEventEmitter.emit("PURCHASE_FLOW_UPDATED");
+      setCompleted(true);
 
       showToast("Empty cylinder trip and load completed successfully", "success");
       router.replace("/purchase-home" as any);
@@ -154,7 +168,7 @@ export default function PurchaseEndEmptyTripScreen() {
             <Ionicons name="arrow-back" size={18} color={DS.textPrimary} />
           </TouchableOpacity>
           <Text style={styles.title}>
-            End Empty Trip · #{numericTripId || "-"}
+            End Empty Trip · #{displayTripNumber || "-"}
           </Text>
         </View>
 
@@ -264,10 +278,30 @@ export default function PurchaseEndEmptyTripScreen() {
         </View>
 
         <TouchableOpacity
+          activeOpacity={0.85}
+          style={{
+            marginTop: 14,
+            height: 44,
+            borderRadius: RADIUS.md,
+            borderWidth: 1,
+            borderColor: DS.primary,
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 6,
+            backgroundColor: DS.primarySoft,
+          }}
+          onPress={() => setExpenseModalVisible(true)}
+        >
+          <Ionicons name="receipt-outline" size={18} color={DS.primary} />
+          <Text style={{ ...TYPO.c2, color: DS.primary }}>Add Trip Expense</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
           activeOpacity={0.88}
           style={[
             styles.submitButton,
-            !canSubmit ? styles.submitButtonDisabled : null,
+            !canSubmit || submitting ? styles.submitButtonDisabled : null,
           ]}
           disabled={!canSubmit || submitting}
           onPress={handleSubmit}
@@ -275,11 +309,20 @@ export default function PurchaseEndEmptyTripScreen() {
           {submitting ? (
             <ActivityIndicator color={DS.white} />
           ) : (
-            <Text style={styles.submitText}>Submit &amp; End Trip</Text>
+            <Text style={styles.submitText}>
+              {completed ? "Trip Submitted" : "Submit & End Trip"}
+            </Text>
           )}
         </TouchableOpacity>
       </View>
     </ScrollView>
+
+    <AddPurchaseExpenseModal
+      visible={expenseModalVisible}
+      onClose={() => setExpenseModalVisible(false)}
+      userId={managerId}
+      tripId={numericTripId || null}
+    />
     </KeyboardAvoidingView>
   );
 }

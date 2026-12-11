@@ -21,6 +21,7 @@ import {
   View,
 } from "react-native";
 
+import AddPurchaseExpenseModal from "../../components/purchase/AddPurchaseExpenseModal";
 import {
   DS,
   EYEBROW,
@@ -85,7 +86,11 @@ const formatLoadDate = (dateString?: string) => {
 export default function PurchaseLoadDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const [tripId, setTripId] = useState<number | null>(null);
+  const [tripNumber, setTripNumber] = useState<number | null>(null);
+  const [managerUserId, setManagerUserId] = useState<number | null>(null);
   const [tripStatus, setTripStatus] = useState<string>("IN_PROGRESS");
+  const [tripSubmitted, setTripSubmitted] = useState(false);
+  const [expenseModalVisible, setExpenseModalVisible] = useState(false);
   const [loads, setLoads] = useState<PurchaseLoad[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -138,6 +143,7 @@ export default function PurchaseLoadDetailScreen() {
         endOdometerReading: endReading,
       });
       setTripStatus("WAITING_APPROVAL");
+      setTripSubmitted(true);
       setLoads((prev) =>
         prev.map((item) =>
           item.status === "DRAFT" ? { ...item, status: "PENDING" } : item,
@@ -241,12 +247,28 @@ export default function PurchaseLoadDetailScreen() {
       );
 
       setTripId(currentTripId);
-      setTripStatus(
+      setManagerUserId(bootstrap.manager.id);
+      const nextTripNumber =
+        activeTrip?.id === currentTripId
+          ? activeTrip.tripNumber ?? firstLoad.tripNumber ?? currentTripId
+          : firstLoad.tripNumber ?? currentTripId;
+      setTripNumber(nextTripNumber);
+      const resolvedTripStatus =
         activeTrip?.id === currentTripId
           ? activeTrip.status
-          : firstLoad.tripStatus || activeTrip?.status || "IN_PROGRESS",
-      );
+          : firstLoad.tripStatus || activeTrip?.status || "IN_PROGRESS";
+      setTripStatus(resolvedTripStatus);
+      setTripSubmitted(resolvedTripStatus !== "IN_PROGRESS");
       setLoads(tripLoads);
+      setInvoiceNumbers((prev) => {
+        const next = { ...prev };
+        for (const item of tripLoads) {
+          if (next[item.id] === undefined && item.invoiceNumber) {
+            next[item.id] = item.invoiceNumber;
+          }
+        }
+        return next;
+      });
       setInvoiceUris((prev) => {
         const next: InvoiceMap = { ...prev };
 
@@ -525,7 +547,11 @@ export default function PurchaseLoadDetailScreen() {
   const allLoadsSubmittedForApproval =
     activeLoads.length > 0 &&
     activeLoads.every((item) => item.status !== "DRAFT");
-  const canEndTrip = allLoadsSubmittedForApproval && !submittingTrip;
+  const canEndTrip =
+    tripStatus === "IN_PROGRESS" &&
+    allLoadsSubmittedForApproval &&
+    !submittingTrip &&
+    !tripSubmitted;
 
   return (
     <View style={styles.screen}>
@@ -541,12 +567,32 @@ export default function PurchaseLoadDetailScreen() {
 
           <View>
             <Text style={styles.tripLabel}>TRIP ID</Text>
-            <Text style={styles.tripValue}>#{tripId}</Text>
+            <Text style={styles.tripValue}>#{tripNumber ?? tripId}</Text>
           </View>
         </View>
 
-        <View style={styles.progressPill}>
-          <Text style={styles.progressText}>{tripStatus}</Text>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          {tripStatus === "IN_PROGRESS" ? (
+            <TouchableOpacity
+              onPress={() => setExpenseModalVisible(true)}
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 4,
+                backgroundColor: "rgba(255,255,255,0.14)",
+                borderRadius: RADIUS.pill,
+                paddingHorizontal: 10,
+                paddingVertical: 6,
+              }}
+            >
+              <Ionicons name="receipt-outline" size={14} color={DS.white} />
+              <Text style={styles.progressText}>+ Expense</Text>
+            </TouchableOpacity>
+          ) : null}
+
+          <View style={styles.progressPill}>
+            <Text style={styles.progressText}>{tripStatus}</Text>
+          </View>
         </View>
       </View>
 
@@ -587,12 +633,14 @@ export default function PurchaseLoadDetailScreen() {
           );
           const canSubmitInvoice =
             tripStatus === "IN_PROGRESS" &&
-            load.status !== "CANCELLED" &&
-            !submittingTrip;
+            load.status === "DRAFT" &&
+            !submittingTrip &&
+            !tripSubmitted;
           const canCancel =
             tripStatus === "IN_PROGRESS" &&
-            load.status !== "CANCELLED" &&
-            !submittingTrip;
+            load.status === "DRAFT" &&
+            !submittingTrip &&
+            !tripSubmitted;
           const statusColors = formatStatusColors(load.status);
 
           const titleMap: Record<string, string> = {
@@ -610,7 +658,7 @@ export default function PurchaseLoadDetailScreen() {
               >
                 <View style={styles.loadCardTop}>
                   <Text style={styles.loadMeta}>
-                    Load #{load.id}
+                    Load #{load.loadNumber ?? load.id}
                     {load.createdAt
                       ? ` • ${formatLoadDate(load.createdAt)}`
                       : ""}
@@ -753,6 +801,10 @@ export default function PurchaseLoadDetailScreen() {
                   <Text style={styles.submitApprovalText}>
                     {submittingInvoiceLoadId === load.id
                       ? "Submitting..."
+                      : load.status === "PENDING"
+                      ? "Submitted for Approval"
+                      : load.status === "APPROVED"
+                      ? "Approved"
                       : "Submit for Approval"}
                   </Text>
                 </TouchableOpacity>
@@ -760,7 +812,6 @@ export default function PurchaseLoadDetailScreen() {
             </View>
           );
         })}
-        ``
         {!loads.length ? (
           <View style={styles.emptyStateCard}>
             <Text style={styles.emptyText}>
@@ -791,10 +842,22 @@ export default function PurchaseLoadDetailScreen() {
           onPress={handleSubmitTrip}
         >
           <Text style={styles.endTripText}>
-            {submittingTrip ? "Submitting Trip..." : "End Trip"}
+            {submittingTrip
+              ? "Submitting Trip..."
+              : tripSubmitted || tripStatus !== "IN_PROGRESS"
+              ? "Trip Submitted"
+              : "End Trip"}
           </Text>
         </TouchableOpacity>
       </View>
+
+      <AddPurchaseExpenseModal
+        visible={expenseModalVisible}
+        onClose={() => setExpenseModalVisible(false)}
+        userId={managerUserId}
+        tripId={tripId}
+        onExpenseCreated={() => syncTripBoard(true)}
+      />
 
       <Modal
         animationType="slide"

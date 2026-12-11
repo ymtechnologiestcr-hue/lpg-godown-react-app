@@ -149,7 +149,7 @@ export default function PurchaseTripsScreen() {
                   <View style={styles.tripHeader}>
                     <View>
                       <Text style={styles.tripLabel}>Trip ID</Text>
-                      <Text style={styles.tripId}>#{trip.id}</Text>
+                      <Text style={styles.tripId}>#{trip.tripNumber ?? trip.id}</Text>
                     </View>
 
                     <View style={[styles.statusPill, { backgroundColor: pill.bg }]}>

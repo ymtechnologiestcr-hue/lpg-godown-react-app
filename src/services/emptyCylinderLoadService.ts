@@ -1,7 +1,7 @@
 import axios from 'axios';
 
 import api, { API_BASE_URL } from './api';
-import { fetchCachedQuery } from './queryClient';
+import { fetchCachedQuery, queryClient } from './queryClient';
 import type {
   EmptyCylinderLoad,
   EmptyCylinderLoadDetail,
@@ -82,11 +82,32 @@ export const getPurchaseManagers = (
 export const createEmptyCylinderLoad = async (payload: {
   assigned_by?: number | null;
   purchase_manager_id: number;
-  vehicle_number?: string | null;
-  erv_number?: string | null;
+  vehicle_number: string;
+  erv_number: string;
   items: { product_id: number; quantity: number; defective_quantity?: number }[];
 }) => {
   const res = await api.post('/empty-cylinder-loads', payload);
+  queryClient.invalidateQueries({ queryKey: ["empty-cylinder-loads"] });
+  return res.data;
+};
+
+export const updateEmptyCylinderLoad = async (
+  loadId: string | number,
+  payload: {
+    purchase_manager_id?: number;
+    vehicle_number: string;
+    erv_number: string;
+    items: { product_id: number; quantity: number; defective_quantity?: number }[];
+  }
+) => {
+  const res = await api.put(`/empty-cylinder-loads/${loadId}`, payload);
+  queryClient.invalidateQueries({ queryKey: ["empty-cylinder-loads"] });
+  return res.data;
+};
+
+export const cancelEmptyCylinderLoad = async (loadId: string | number) => {
+  const res = await api.put(`/empty-cylinder-loads/${loadId}/cancel`);
+  queryClient.invalidateQueries({ queryKey: ["empty-cylinder-loads"] });
   return res.data;
 };
 
@@ -126,6 +147,8 @@ export const getEmptyCylinderLoadDetail = (
 
 export const acceptEmptyCylinderLoad = async (loadId: string | number) => {
   const res = await api.put(`/empty-cylinder-loads/${loadId}/accept`);
+  queryClient.invalidateQueries({ queryKey: ["empty-cylinder-loads"] });
+  queryClient.invalidateQueries({ queryKey: ["purchase"] });
   return res.data;
 };
 
@@ -134,6 +157,7 @@ export const rejectEmptyCylinderLoad = async (
   reason: string
 ) => {
   const res = await api.put(`/empty-cylinder-loads/${loadId}/reject`, { reason });
+  queryClient.invalidateQueries({ queryKey: ["empty-cylinder-loads"] });
   return res.data;
 };
 
@@ -144,5 +168,7 @@ export const completeEmptyCylinderLoad = async (
   const res = await api.put(`/empty-cylinder-loads/${loadId}/complete`, {
     invoiceUrl: invoiceUrl ?? null,
   });
+  queryClient.invalidateQueries({ queryKey: ["empty-cylinder-loads"] });
+  queryClient.invalidateQueries({ queryKey: ["purchase"] });
   return res.data;
 };

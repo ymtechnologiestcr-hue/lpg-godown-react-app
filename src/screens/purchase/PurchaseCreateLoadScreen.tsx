@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { isAxiosError } from 'axios';
-import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -38,32 +38,50 @@ export default function PurchaseCreateLoadScreen() {
   const [counts, setCounts] = useState<CounterMap>({});
   const [editingLoadId, setEditingLoadId] = useState<number | null>(null);
 
-  useEffect(() => {
-    const loadBootstrap = async () => {
-      try {
-        const data = await getPurchaseBootstrap();
-        setBootstrap(data);
-
-        if (loadId) {
-          const detail = await getPurchaseLoadDetail(loadId);
-
-          setEditingLoadId(detail.id);
-
-          const nextCounts: CounterMap = {};
-          for (const item of detail.items || []) {
-            nextCounts[item.productId] = Number(item.quantity || 0);
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      const loadBootstrap = async () => {
+        try {
+          if (!loadId) {
+            setEditingLoadId(null);
+            setCounts({});
           }
-          setCounts(nextCounts);
-        }
-      } catch (error) {
-        console.log('Purchase bootstrap error:', error);
-      } finally {
-        setLoading(false);
-      }
-    };
 
-    loadBootstrap();
-  }, [loadId]);
+          const data = await getPurchaseBootstrap();
+          if (!active) return;
+          setBootstrap(data);
+
+          if (loadId) {
+            const detail = await getPurchaseLoadDetail(loadId, true);
+            if (!active) return;
+
+            setEditingLoadId(detail.id);
+
+            const nextCounts: CounterMap = {};
+            for (const item of detail.items || []) {
+              nextCounts[item.productId] = Number(item.quantity || 0);
+            }
+            setCounts(nextCounts);
+          } else {
+            setEditingLoadId(null);
+            setCounts({});
+          }
+        } catch (error) {
+          console.log('Purchase bootstrap error:', error);
+        } finally {
+          if (active) {
+            setLoading(false);
+          }
+        }
+      };
+
+      loadBootstrap();
+      return () => {
+        active = false;
+      };
+    }, [loadId]),
+  );
 
   const productSections = useMemo<ProductSection[]>(() => {
     if (!bootstrap) {

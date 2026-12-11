@@ -1,8 +1,9 @@
 import { Ionicons } from "@expo/vector-icons";
-import { router, useLocalSearchParams } from "expo-router";
+import { useFocusEffect, router, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   DeviceEventEmitter,
   ScrollView,
   StyleSheet,
@@ -47,25 +48,45 @@ export default function GodownLoadOutDetailScreen() {
     }
   }, [id]);
 
+  useFocusEffect(
+    useCallback(() => {
+      fetchLoadDetail();
+    }, [fetchLoadDetail]),
+  );
+
   useEffect(() => {
     fetchLoadDetail();
   }, [fetchLoadDetail, rangeKey]);
 
   const handleCancel = async () => {
-    try {
-      setCancelling(true);
-
-      await cancelStockOutLoad(id);
-
-      DeviceEventEmitter.emit("STOCK_OUT_CANCELLED", Number(id));
-      DeviceEventEmitter.emit("NEW_STOCK_OUT");
-
-      router.back();
-    } catch (error: any) {
-      console.log("Cancel stock out error:", error?.response?.data || error);
-    } finally {
-      setCancelling(false);
-    }
+    Alert.alert(
+      "Cancel Dispatch?",
+      "This will cancel the empty/defective dispatch before driver acceptance.",
+      [
+        { text: "Keep", style: "cancel" },
+        {
+          text: "Cancel Load",
+          style: "destructive",
+          onPress: async () => {
+            try {
+              setCancelling(true);
+              await cancelStockOutLoad(id);
+              DeviceEventEmitter.emit("STOCK_OUT_CANCELLED", Number(id));
+              DeviceEventEmitter.emit("NEW_STOCK_OUT");
+              DeviceEventEmitter.emit("PURCHASE_FLOW_UPDATED");
+              router.back();
+            } catch (error: any) {
+              const msg =
+                error?.response?.data?.message ||
+                "Failed to cancel this dispatch.";
+              Alert.alert("Cannot Cancel", msg);
+            } finally {
+              setCancelling(false);
+            }
+          },
+        },
+      ],
+    );
   };
 
   if (loading) {
@@ -94,6 +115,8 @@ export default function GodownLoadOutDetailScreen() {
   const defectiveTotal = Number(loadData.defective_qty || 0);
   const totalQty = Number(loadData.qty || emptyTotal + defectiveTotal);
   const isCancelled = loadData.status === "CANCELLED";
+  const canEdit = Boolean(loadData.canEdit && !isCancelled);
+  const canCancel = Boolean((loadData.canCancel ?? loadData.status === "PENDING") && !isCancelled);
 
   return (
     <ScreenContainer>
@@ -136,23 +159,53 @@ export default function GodownLoadOutDetailScreen() {
           />
           <InfoRow
             icon="person-outline"
-            label="DRIVER"
+            label="PURCHASE DRIVER"
             value={loadData.driver}
           />
-          <InfoRow
-            icon="cube-outline"
-            label="DEPOT"
-            value={loadData.depot || "HP Gas Depot - Sector 12"}
-          />
+          {loadData.ervNumber ? (
+            <InfoRow
+              icon="document-text-outline"
+              label="ERV NUMBER"
+              value={loadData.ervNumber}
+            />
+          ) : null}
+          {loadData.tripId ? (
+            <InfoRow
+              icon="navigate-outline"
+              label="TRIP"
+              value={`#${loadData.tripNumber ?? loadData.tripId} (${loadData.status})`}
+            />
+          ) : null}
+          {loadData.depot ? (
+            <InfoRow
+              icon="cube-outline"
+              label="DEPOT"
+              value={loadData.depot}
+            />
+          ) : null}
         </View>
 
         <View style={styles.sectionHeader}>
           <Text style={styles.sectionTitle}>ITEM-WISE STOCK</Text>
 
-          <TouchableOpacity style={styles.editPill}>
-            <Ionicons name="pencil-outline" size={14} color={DS.textPrimary} />
-            <Text style={styles.editText}>EDIT</Text>
-          </TouchableOpacity>
+          {canEdit ? (
+            <TouchableOpacity
+              style={styles.editPill}
+              onPress={() =>
+                router.push({
+                  pathname: "/new-dispatch",
+                  params: { loadId: String(id) },
+                } as any)
+              }
+            >
+              <Ionicons name="pencil-outline" size={14} color={DS.textPrimary} />
+              <Text style={styles.editText}>EDIT</Text>
+            </TouchableOpacity>
+          ) : (
+            <Text style={{ ...TYPO.c3, color: DS.textSecondary }}>
+              {loadData.status}
+            </Text>
+          )}
         </View>
 
         <View style={styles.tableCard}>
@@ -270,17 +323,19 @@ export default function GodownLoadOutDetailScreen() {
         <TouchableOpacity
           style={[
             styles.cancelButton,
-            isCancelled && styles.cancelledButtonDisabled,
+            (!canCancel || isCancelled) && styles.cancelledButtonDisabled,
           ]}
           onPress={handleCancel}
-          disabled={cancelling || isCancelled}
+          disabled={cancelling || isCancelled || !canCancel}
         >
           <Text style={styles.cancelButtonText}>
             {isCancelled
               ? "Cancelled"
               : cancelling
                 ? "Cancelling..."
-                : "Cancel"}
+                : !canCancel
+                  ? `Cannot Cancel (${loadData.status})`
+                  : "Cancel Dispatch"}
           </Text>
         </TouchableOpacity>
       </View>

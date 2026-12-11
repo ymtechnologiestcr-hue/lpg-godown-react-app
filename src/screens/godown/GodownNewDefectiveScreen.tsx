@@ -1,8 +1,9 @@
 import { Ionicons } from '@expo/vector-icons';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   DeviceEventEmitter,
   StyleSheet,
   Text,
@@ -17,7 +18,9 @@ import { DS, TYPO, EYEBROW, RADIUS, WEIGHT } from '../../constants/designSystem'
 import {
   createDefectiveLoad,
   getCylinderProducts,
+  getDefectiveLoads,
   getDriverLists,
+  updateDefectiveLoad,
 } from '../../services/godownService';
 
 type Step = 1 | 2 | 3;
@@ -25,6 +28,9 @@ type Category = 'domestic' | 'commercial';
 type StockFrom = 'depot' | 'godown' | 'driver';
 
 export default function GodownNewDefectiveScreen() {
+  const { referenceId } = useLocalSearchParams<{ referenceId?: string }>();
+  const isEditMode = Boolean(referenceId);
+
   const [step, setStep] = useState<Step>(1);
   const [category, setCategory] = useState<Category>('domestic');
   const [stockFrom, setStockFrom] = useState<StockFrom>('godown');
@@ -59,6 +65,29 @@ export default function GodownNewDefectiveScreen() {
       if (driverData?.length) {
         setSelectedDriver(driverData[0]);
       }
+
+      if (referenceId) {
+        const defData = await getDefectiveLoads();
+        const existing = (defData?.loads || []).find(
+          (l: any) => String(l.referenceId ?? l.id) === String(referenceId)
+        );
+        if (existing) {
+          if (existing.stock_from === 'depot' || existing.stock_from === 'godown' || existing.stock_from === 'driver') {
+            setStockFrom(existing.stock_from);
+          }
+          const nextQty: Record<string, string> = {};
+          let firstCat: Category = 'domestic';
+          for (const item of existing.items || []) {
+            nextQty[String(item.product_id)] = String(item.quantity || 0);
+            if (String(item.type || '').toUpperCase() === 'COMMERCIAL') {
+              firstCat = 'commercial';
+            }
+          }
+          setQuantities(nextQty);
+          setCategory(firstCat);
+          setStep(2);
+        }
+      }
     } catch (error) {
       console.log('New defective initial data error:', error);
     } finally {
@@ -68,44 +97,57 @@ export default function GodownNewDefectiveScreen() {
 
   useEffect(() => {
     fetchInitialData();
-  }, []);
+  }, [referenceId]);
+
+  const allProducts = useMemo(
+    () => [...(products?.domestic || []), ...(products?.commercial || [])],
+    [products]
+  );
 
   const selectedProducts = useMemo(() => {
     return products?.[category] || [];
   }, [products, category]);
 
-  const total = selectedProducts.reduce((sum: number, item: any) => {
-    return sum + Number(quantities[String(item.id)] || 0);
-  }, 0);
+  const total = isEditMode
+    ? allProducts.reduce((sum: number, item: any) => sum + Number(quantities[String(item.id)] || 0), 0)
+    : selectedProducts.reduce((sum: number, item: any) => {
+        return sum + Number(quantities[String(item.id)] || 0);
+      }, 0);
 
   const handleSubmit = async () => {
     try {
       if (total <= 0) return;
 
-      if (stockFrom === 'driver' && !selectedDriver?.id) return;
+      if (!isEditMode && stockFrom === 'driver' && !selectedDriver?.id) return;
 
       setSubmitting(true);
 
-      const items = selectedProducts
+      const sourceList = isEditMode ? allProducts : selectedProducts;
+      const items = sourceList
         .map((item: any) => ({
           product_id: item.id,
           quantity: Number(quantities[String(item.id)] || 0),
         }))
         .filter((item: any) => item.quantity > 0);
 
-      await createDefectiveLoad({
-        stock_from: stockFrom,
-        driver_id: stockFrom === 'driver' ? selectedDriver.id : null,
-        reference_id: Date.now(),
-        bay_location: bayLocation,
-        notes,
-        items,
-      });
+      if (isEditMode && referenceId) {
+        await updateDefectiveLoad(referenceId, { items });
+      } else {
+        await createDefectiveLoad({
+          stock_from: stockFrom,
+          driver_id: stockFrom === 'driver' ? selectedDriver.id : null,
+          reference_id: Date.now(),
+          bay_location: bayLocation,
+          notes,
+          items,
+        });
+      }
 
       DeviceEventEmitter.emit('NEW_DEFECTIVE');
       router.back();
-    } catch (error) {
+    } catch (error: any) {
       console.log('Create defective error:', error);
+      Alert.alert('Error', error?.response?.data?.message || 'Failed to save defective entry.');
     } finally {
       setSubmitting(false);
     }
@@ -193,11 +235,17 @@ export default function GodownNewDefectiveScreen() {
             </View>
 
             <TouchableOpacity
-              style={[styles.nextButton, total === 0 && styles.disabledButton]}
-              onPress={() => setStep(3)}
-              disabled={total === 0}
+              style={[styles.nextButton, (total === 0 || submitting) && styles.disabledButton]}
+              onPress={() => (isEditMode ? handleSubmit() : setStep(3))}
+              disabled={total === 0 || submitting}
             >
-              <Text style={styles.nextButtonText}>Next: Reason</Text>
+              <Text style={styles.nextButtonText}>
+                {isEditMode
+                  ? submitting
+                    ? 'Saving...'
+                    : `Save ${total} Defectives`
+                  : 'Next: Reason'}
+              </Text>
             </TouchableOpacity>
           </>
         )}

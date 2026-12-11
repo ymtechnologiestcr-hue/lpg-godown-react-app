@@ -173,3 +173,45 @@ export const approveCommercialBooking = async (
 
   return res.data;
 };
+
+export type GodownVehicle = {
+  id: number;
+  vehicleNumber: string;
+  driverName?: string | null;
+  driverPhone?: string | null;
+  capacity?: number | null;
+  status: string;
+};
+
+export const getGodownVehicles = async (): Promise<GodownVehicle[]> => {
+  const res = await api.get('/godown/vehicles');
+  return Array.isArray(res.data?.data) ? res.data.data : [];
+};
+
+export const updateDefectiveLoad = async (
+  referenceId: string | number,
+  payload: {
+    items: {
+      product_id: number;
+      quantity: number;
+    }[];
+  }
+) => {
+  const res = await api.put(`/godown/defective-loads/${referenceId}`, payload);
+  return res.data;
+};
+
+export const cancelDefectiveLoad = async (referenceId: string | number) => {
+  const res = await api.put(`/godown/defective-loads/${referenceId}/cancel`);
+  return res.data;
+};
+
+export const reviewDefectiveLoad = async (
+  referenceId: string | number,
+  action: 'APPROVE' | 'REJECT'
+) => {
+  const res = await api.put(`/godown/defective-loads/${referenceId}/review`, {
+    action,
+  });
+  return res.data;
+};
