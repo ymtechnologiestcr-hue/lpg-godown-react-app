@@ -2,12 +2,11 @@ import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { isAxiosError } from 'axios';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
   DeviceEventEmitter,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -53,11 +52,16 @@ export default function GodownNewDispatchScreen() {
   const [defectiveQuantities, setDefectiveQuantities] = useState<Record<string, string>>({});
   const [assignedBy, setAssignedBy] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
-  const fetchInitialData = async () => {
+  const fetchInitialData = useCallback(async (isRefresh = false) => {
     try {
-      setLoading(true);
+      if (isRefresh) {
+        setRefreshing(true);
+      } else {
+        setLoading(true);
+      }
 
       const [managerData, productData, vehicleData] = await Promise.all([
         getPurchaseManagers(true),
@@ -69,7 +73,7 @@ export default function GodownNewDispatchScreen() {
       setProducts(productData || { domestic: [], commercial: [] });
       setVehicles(vehicleData || []);
 
-      if (loadId) {
+      if (loadId && !isRefresh) {
         const detail = await getStockOutLoadDetail(loadId);
         const matchedManager =
           (managerData || []).find(
@@ -92,7 +96,7 @@ export default function GodownNewDispatchScreen() {
           initDef[String(item.product_id)] = String(item.quantity || 0);
         }
         setDefectiveQuantities(initDef);
-      } else {
+      } else if (!isRefresh) {
         if (managerData?.length) {
           setSelectedManager(managerData[0]);
         }
@@ -111,12 +115,17 @@ export default function GodownNewDispatchScreen() {
       console.log('New dispatch initial data error:', error);
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
-  };
+  }, [loadId]);
+
+  const onRefresh = useCallback(() => {
+    void fetchInitialData(true);
+  }, [fetchInitialData]);
 
   useEffect(() => {
     fetchInitialData();
-  }, [loadId]);
+  }, [fetchInitialData]);
 
   const allProducts = useMemo(
     () => [...(products.domestic || []), ...(products.commercial || [])],
@@ -249,7 +258,7 @@ export default function GodownNewDispatchScreen() {
   }
 
   return (
-    <ScreenContainer>
+    <ScreenContainer refreshing={refreshing} onRefresh={onRefresh}>
       <AppHeader />
 
       <View style={styles.topTabs}>
@@ -258,11 +267,7 @@ export default function GodownNewDispatchScreen() {
         <Text style={styles.inactiveTab}>Defectives</Text>
       </View>
 
-      <ScrollView
-        style={styles.scroll}
-        contentContainerStyle={styles.content}
-        showsVerticalScrollIndicator={false}
-      >
+      <View style={styles.content}>
         <TouchableOpacity onPress={() => router.back()}>
           <Text style={styles.backText}>← Back to Loads</Text>
         </TouchableOpacity>
@@ -385,7 +390,7 @@ export default function GodownNewDispatchScreen() {
                 key={item.id}
                 label={item.name}
                 maxEmpty={Number(item.emptyAvailable || 0)}
-                value={quantities[String(item.id)] || '0'}
+                value={quantities[String(item.id)] && quantities[String(item.id)] !== '0' ? quantities[String(item.id)] : ''}
                 onChange={(value) => updateQuantity(item.id, value)}
               />
             ))
@@ -408,7 +413,7 @@ export default function GodownNewDispatchScreen() {
                 key={item.id}
                 label={item.name}
                 maxEmpty={Number(item.emptyAvailable || 0)}
-                value={quantities[String(item.id)] || '0'}
+                value={quantities[String(item.id)] && quantities[String(item.id)] !== '0' ? quantities[String(item.id)] : ''}
                 onChange={(value) => updateQuantity(item.id, value)}
               />
             ))
@@ -431,7 +436,7 @@ export default function GodownNewDispatchScreen() {
                 key={item.id}
                 label={item.name}
                 maxEmpty={Number(item.defectiveAvailable || 0)}
-                value={defectiveQuantities[String(item.id)] || '0'}
+                value={defectiveQuantities[String(item.id)] && defectiveQuantities[String(item.id)] !== '0' ? defectiveQuantities[String(item.id)] : ''}
                 onChange={(value) => updateDefectiveQuantity(item.id, value)}
               />
             ))
@@ -454,7 +459,7 @@ export default function GodownNewDispatchScreen() {
                 key={item.id}
                 label={item.name}
                 maxEmpty={Number(item.defectiveAvailable || 0)}
-                value={defectiveQuantities[String(item.id)] || '0'}
+                value={defectiveQuantities[String(item.id)] && defectiveQuantities[String(item.id)] !== '0' ? defectiveQuantities[String(item.id)] : ''}
                 onChange={(value) => updateDefectiveQuantity(item.id, value)}
               />
             ))
@@ -492,7 +497,7 @@ export default function GodownNewDispatchScreen() {
             </>
           )}
         </TouchableOpacity>
-      </ScrollView>
+      </View>
     </ScreenContainer>
   );
 }
@@ -516,9 +521,14 @@ function QtyRow({
       </View>
 
       <TextInput
-        keyboardType="numeric"
+        keyboardType="number-pad"
         value={value}
         onChangeText={onChange}
+        placeholder="0"
+        placeholderTextColor={DS.textTertiary}
+        textAlign="center"
+        textAlignVertical="center"
+        maxLength={6}
         editable={maxEmpty > 0}
         style={[styles.qtyInput, maxEmpty <= 0 && styles.qtyInputDisabled]}
       />
@@ -696,13 +706,18 @@ const styles = StyleSheet.create({
 
   qtyInput: {
     width: 94,
-    height: 44,
+    minHeight: 46,
     borderWidth: 1,
     borderColor: DS.border,
     backgroundColor: DS.surface,
     borderRadius: RADIUS.sm,
     textAlign: 'center',
-    ...TYPO.s2,
+    textAlignVertical: 'center',
+    paddingVertical: 0,
+    paddingHorizontal: 10,
+    fontSize: 16,
+    fontWeight: WEIGHT.semibold,
+    includeFontPadding: false,
     color: DS.textPrimary,
   },
 

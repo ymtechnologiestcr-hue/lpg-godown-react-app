@@ -23,11 +23,16 @@ export default function GodownDriversScreen() {
   const [activeFilter, setActiveFilter] = useState("Today");
   const [drivers, setDrivers] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
 
   const fetchDrivers = useCallback(
-    async (filterValue = activeFilter) => {
+    async (filterValue = activeFilter, isRefresh = false) => {
       try {
-        setLoading(true);
+        if (isRefresh) {
+          setRefreshing(true);
+        } else {
+          setLoading(true);
+        }
 
         const apiFilter =
           filterValue === "Today"
@@ -42,10 +47,15 @@ export default function GodownDriversScreen() {
         console.log("Delivery drivers error:", error);
       } finally {
         setLoading(false);
+        setRefreshing(false);
       }
     },
     [activeFilter],
   );
+
+  const onRefresh = useCallback(() => {
+    void fetchDrivers(activeFilter, true);
+  }, [activeFilter, fetchDrivers]);
 
   useFocusEffect(
     useCallback(() => {
@@ -58,7 +68,7 @@ export default function GodownDriversScreen() {
   }, [rangeKey, activeFilter, fetchDrivers]);
 
   return (
-    <ScreenContainer>
+    <ScreenContainer refreshing={refreshing} onRefresh={onRefresh}>
       <AppHeader />
 
       <View style={styles.content}>

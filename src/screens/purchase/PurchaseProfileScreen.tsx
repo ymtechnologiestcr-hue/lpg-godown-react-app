@@ -2,7 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { Alert, DeviceEventEmitter, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 import ScreenContainer from '../../components/common/ScreenContainer';
 import { AUTH_TOKEN_KEY, AUTH_USER_KEY } from '../../constants/auth';
@@ -14,10 +14,12 @@ import { getPurchaseBootstrap } from '../../services/purchaseService';
 export default function PurchaseProfileScreen() {
   const [user, setUser] = useState<any>(null);
   const [agencyName, setAgencyName] = useState<string>('');
+  const [refreshing, setRefreshing] = useState(false);
   const { logout } = useAuth();
 
-  useEffect(() => {
-    AsyncStorage.getItem(AUTH_USER_KEY).then((data) => {
+  const loadProfile = useCallback(async (forceRefresh = false) => {
+    try {
+      const data = await AsyncStorage.getItem(AUTH_USER_KEY);
       if (data) {
         const parsed = JSON.parse(data);
         setUser(parsed);
@@ -25,14 +27,26 @@ export default function PurchaseProfileScreen() {
           setAgencyName(parsed.agency_name || parsed.company_name);
         }
       }
-    });
-    getPurchaseBootstrap()
-      .then((b) => {
-        const name = b?.manager?.agencyName || b?.manager?.companyName || '';
-        if (name) setAgencyName(name);
-      })
-      .catch(() => {});
+      const b = await getPurchaseBootstrap(forceRefresh).catch(() => null);
+      const name = b?.manager?.agencyName || b?.manager?.companyName || '';
+      if (name) setAgencyName(name);
+    } catch {
+      // ignore offline error
+    }
   }, []);
+
+  useEffect(() => {
+    void loadProfile(false);
+  }, [loadProfile]);
+
+  const onRefresh = useCallback(async () => {
+    try {
+      setRefreshing(true);
+      await loadProfile(true);
+    } finally {
+      setRefreshing(false);
+    }
+  }, [loadProfile]);
 
   const handleSignOut = async () => {
     await logout();
@@ -52,7 +66,7 @@ export default function PurchaseProfileScreen() {
   const profileRole = user?.role === 'PURCHASE_MANAGER' ? 'Purchase Manager' : 'Purchase Driver';
 
   return (
-    <ScreenContainer>
+    <ScreenContainer refreshing={refreshing} onRefresh={onRefresh}>
       <View style={styles.content}>
         <View style={styles.profileCard}>
           <View style={styles.headerBlue}>

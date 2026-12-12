@@ -212,9 +212,13 @@ export default function AllocatedCylindersScreen() {
     return carried > 0 ? `${base} · ${carried} carried forward` : base;
   }, [data]);
 
-  const openBatchDetail = async (item: AllocatedCylinderItem) => {
+  const openBatchDetail = async (item: AllocatedCylinderItem, isRefresh = false) => {
     try {
-      setBatchLoading(true);
+      if (isRefresh) {
+        setRefreshing(true);
+      } else {
+        setBatchLoading(true);
+      }
 
       const response = await api.get(
         `/drivers/${driverId}/allocated-batches/${item.allocationSalesItemId}`,
@@ -254,6 +258,7 @@ export default function AllocatedCylindersScreen() {
       );
     } finally {
       setBatchLoading(false);
+      setRefreshing(false);
     }
   };
 
@@ -350,7 +355,14 @@ export default function AllocatedCylindersScreen() {
 
   if (selectedBatch) {
     return (
-      <ScreenContainer>
+      <ScreenContainer
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => openBatchDetail(selectedBatch, true)}
+          />
+        }
+      >
         <AppHeader />
 
         <View style={styles.content}>

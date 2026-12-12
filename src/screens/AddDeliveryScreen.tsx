@@ -7,7 +7,6 @@ import {
   ActivityIndicator,
   Alert,
   Modal,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -459,11 +458,7 @@ export default function AddDeliveryScreen() {
     <ScreenContainer>
       <AppHeader />
 
-      <ScrollView
-        style={styles.content}
-        showsVerticalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled"
-      >
+      <View style={styles.content}>
         {step === 1 && (
           <>
             <Text style={styles.title}>New Booking</Text>
@@ -699,7 +694,7 @@ export default function AddDeliveryScreen() {
             </TouchableOpacity>
           </>
         )}
-      </ScrollView>
+      </View>
 
       <Modal
         visible={cancelModalVisible}

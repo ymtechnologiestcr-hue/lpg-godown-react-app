@@ -5,7 +5,6 @@ import {
   ActivityIndicator,
   Alert,
   DeviceEventEmitter,
-  ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -34,19 +33,29 @@ export default function GodownLoadOutDetailScreen() {
 
   const [loadData, setLoadData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [cancelling, setCancelling] = useState(false);
 
-  const fetchLoadDetail = useCallback(async () => {
+  const fetchLoadDetail = useCallback(async (isRefresh = false) => {
     try {
-      setLoading(true);
+      if (isRefresh) {
+        setRefreshing(true);
+      } else {
+        setLoading(true);
+      }
       const data = await getStockOutLoadDetail(id);
       setLoadData(data);
     } catch (error) {
       console.log("Stock out detail error:", error);
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   }, [id]);
+
+  const onRefresh = useCallback(() => {
+    void fetchLoadDetail(true);
+  }, [fetchLoadDetail]);
 
   useFocusEffect(
     useCallback(() => {
@@ -102,7 +111,7 @@ export default function GodownLoadOutDetailScreen() {
 
   if (!loadData) {
     return (
-      <ScreenContainer>
+      <ScreenContainer refreshing={refreshing} onRefresh={onRefresh}>
         <AppHeader />
         <View style={styles.content}>
           <Text>No load data found</Text>
@@ -119,14 +128,10 @@ export default function GodownLoadOutDetailScreen() {
   const canCancel = Boolean((loadData.canCancel ?? loadData.status === "PENDING") && !isCancelled);
 
   return (
-    <ScreenContainer>
+    <ScreenContainer refreshing={refreshing} onRefresh={onRefresh}>
       <AppHeader />
 
-      <ScrollView
-        style={styles.scroll}
-        contentContainerStyle={styles.content}
-        showsVerticalScrollIndicator={false}
-      >
+      <View style={styles.content}>
         <View style={styles.pageHeader}>
           <TouchableOpacity onPress={() => router.back()}>
             <Ionicons name="arrow-back" size={23} color={DS.textPrimary} />
@@ -317,7 +322,7 @@ export default function GodownLoadOutDetailScreen() {
           }}
           style={styles.invoiceImage}
         /> */}
-      </ScrollView>
+      </View>
 
       <View style={styles.bottomAction}>
         <TouchableOpacity

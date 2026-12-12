@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -48,11 +48,16 @@ export default function GodownNewDefectiveScreen() {
   const [quantities, setQuantities] = useState<Record<string, string>>({});
 
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
-  const fetchInitialData = async () => {
+  const fetchInitialData = useCallback(async (isRefresh = false) => {
     try {
-      setLoading(true);
+      if (isRefresh) {
+        setRefreshing(true);
+      } else {
+        setLoading(true);
+      }
 
       const [productData, driverData] = await Promise.all([
         getCylinderProducts(),
@@ -62,11 +67,11 @@ export default function GodownNewDefectiveScreen() {
       setProducts(productData || { domestic: [], commercial: [] });
       setDrivers(driverData || []);
 
-      if (driverData?.length) {
+      if (!isRefresh && driverData?.length) {
         setSelectedDriver(driverData[0]);
       }
 
-      if (referenceId) {
+      if (referenceId && !isRefresh) {
         const defData = await getDefectiveLoads();
         const existing = (defData?.loads || []).find(
           (l: any) => String(l.referenceId ?? l.id) === String(referenceId)
@@ -92,12 +97,17 @@ export default function GodownNewDefectiveScreen() {
       console.log('New defective initial data error:', error);
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
-  };
+  }, [referenceId]);
+
+  const onRefresh = useCallback(() => {
+    void fetchInitialData(true);
+  }, [fetchInitialData]);
 
   useEffect(() => {
     fetchInitialData();
-  }, [referenceId]);
+  }, [fetchInitialData]);
 
   const allProducts = useMemo(
     () => [...(products?.domestic || []), ...(products?.commercial || [])],
@@ -165,7 +175,7 @@ export default function GodownNewDefectiveScreen() {
   }
 
   return (
-    <ScreenContainer>
+    <ScreenContainer refreshing={refreshing} onRefresh={onRefresh}>
       <AppHeader />
 
 
@@ -218,13 +228,14 @@ export default function GodownNewDefectiveScreen() {
                 <QtyRow
                   key={item.id}
                   label={item.name}
-                  value={quantities[String(item.id)] || '0'}
-                  onChange={(v) =>
+                  value={quantities[String(item.id)] && quantities[String(item.id)] !== '0' ? quantities[String(item.id)] : ''}
+                  onChange={(v) => {
+                    const sanitized = v.replace(/[^0-9]/g, '').replace(/^0+(?=\d)/, '');
                     setQuantities((prev) => ({
                       ...prev,
-                      [String(item.id)]: v,
-                    }))
-                  }
+                      [String(item.id)]: sanitized,
+                    }));
+                  }}
                 />
               ))}
             </View>
@@ -419,9 +430,14 @@ function QtyRow({
       <Text style={styles.qtyLabel}>{label}</Text>
 
       <TextInput
-        keyboardType="numeric"
+        keyboardType="number-pad"
         value={value}
         onChangeText={onChange}
+        placeholder="0"
+        placeholderTextColor={DS.textTertiary}
+        textAlign="center"
+        textAlignVertical="center"
+        maxLength={6}
         style={styles.qtyInput}
       />
     </View>
@@ -628,13 +644,18 @@ const styles = StyleSheet.create({
   },
   qtyInput: {
     width: 108,
-    height: 38,
+    minHeight: 46,
     borderWidth: 1,
     borderColor: DS.border,
     backgroundColor: DS.surface,
     borderRadius: RADIUS.sm,
     textAlign: 'center',
-    ...TYPO.s2,
+    textAlignVertical: 'center',
+    paddingVertical: 0,
+    paddingHorizontal: 10,
+    fontSize: 16,
+    fontWeight: WEIGHT.semibold,
+    includeFontPadding: false,
     color: DS.textPrimary,
   },
   totalBox: {

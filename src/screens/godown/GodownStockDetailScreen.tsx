@@ -4,7 +4,6 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   RefreshControl,
-  ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -146,7 +145,7 @@ export default function GodownStockDetailScreen() {
     >
       <AppHeader />
 
-      <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
+      <View style={styles.content}>
         <View style={styles.headerRow}>
           <TouchableOpacity style={styles.backButton} onPress={() => router.back()}>
             <Ionicons name="arrow-back" size={26} color={DS.textPrimary} />
@@ -310,7 +309,7 @@ export default function GodownStockDetailScreen() {
             </View>
           )}
         </View>
-      </ScrollView>
+      </View>
     </ScreenContainer>
   );
 }

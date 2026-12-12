@@ -54,34 +54,35 @@ export default function GodownStockScreen() {
 
   const [defectiveFilter, setDefectiveFilter] =
     useState<DefectiveFilter>('ALL');
+  const [refreshing, setRefreshing] = useState(false);
 
-  const fetchStockInLoads = async () => {
+  const fetchStockInLoads = useCallback(async (isRefresh = false) => {
     try {
-      setStockInLoading(true);
+      if (!isRefresh) setStockInLoading(true);
       const data = await getStockInLoads();
       setStockIn(Array.isArray(data) ? data : []);
     } catch (error) {
       console.log('Stock in loads error:', error);
     } finally {
-      setStockInLoading(false);
+      if (!isRefresh) setStockInLoading(false);
     }
-  };
+  }, []);
 
-  const fetchStockOutLoads = async () => {
+  const fetchStockOutLoads = useCallback(async (isRefresh = false) => {
     try {
-      setStockOutLoading(true);
+      if (!isRefresh) setStockOutLoading(true);
       const data = await getStockOutLoads();
       setStockOut(Array.isArray(data) ? data : []);
     } catch (error) {
       console.log('Stock out loads error:', error);
     } finally {
-      setStockOutLoading(false);
+      if (!isRefresh) setStockOutLoading(false);
     }
-  };
+  }, []);
 
-  const fetchDefectiveLoads = async () => {
+  const fetchDefectiveLoads = useCallback(async (isRefresh = false) => {
     try {
-      setDefectiveLoading(true);
+      if (!isRefresh) setDefectiveLoading(true);
       const data = await getDefectiveLoads();
 
       setDefectives(Array.isArray(data?.loads) ? data.loads : []);
@@ -100,9 +101,22 @@ export default function GodownStockScreen() {
     } catch (error) {
       console.log('Defective loads error:', error);
     } finally {
-      setDefectiveLoading(false);
+      if (!isRefresh) setDefectiveLoading(false);
     }
-  };
+  }, []);
+
+  const onRefresh = useCallback(async () => {
+    try {
+      setRefreshing(true);
+      await Promise.all([
+        fetchStockInLoads(true),
+        fetchStockOutLoads(true),
+        fetchDefectiveLoads(true),
+      ]);
+    } finally {
+      setRefreshing(false);
+    }
+  }, [fetchStockInLoads, fetchStockOutLoads, fetchDefectiveLoads]);
 
   const handleReviewDefective = async (
     referenceId: string | number,
@@ -198,14 +212,14 @@ export default function GodownStockScreen() {
         sub5.remove();
         sub6.remove();
       };
-    }, [tab])
+    }, [tab, fetchStockInLoads, fetchStockOutLoads, fetchDefectiveLoads])
   );
 
   useEffect(() => {
     fetchStockInLoads();
     fetchStockOutLoads();
     fetchDefectiveLoads();
-  }, [rangeKey]);
+  }, [rangeKey, fetchStockInLoads, fetchStockOutLoads, fetchDefectiveLoads]);
 
   const todayStockIn = stockIn.filter(
     (item) => getDateLabel(item.date) === 'TODAY'
@@ -227,7 +241,7 @@ export default function GodownStockScreen() {
         );
 
   return (
-    <ScreenContainer>
+    <ScreenContainer refreshing={refreshing} onRefresh={onRefresh}>
       <AppHeader />
 
       <View style={styles.tabRow}>

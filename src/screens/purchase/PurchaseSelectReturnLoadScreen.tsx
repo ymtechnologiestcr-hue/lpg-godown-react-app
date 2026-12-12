@@ -194,22 +194,30 @@ export default function PurchaseSelectReturnLoadScreen() {
 
       {loading ? (
         <ActivityIndicator style={{ marginTop: 40 }} color={DS.primary} />
-      ) : loads.length === 0 ? (
-        <View style={styles.emptyState}>
-          <Text style={styles.emptyStateText}>
-            No pending or accepted loads available to return.
-          </Text>
-        </View>
       ) : (
         <FlatList
           data={loads}
           keyExtractor={(item) => item.id.toString()}
-          contentContainerStyle={styles.listContainer}
+          contentContainerStyle={[
+            styles.listContainer,
+            loads.length === 0 ? { flexGrow: 1 } : null,
+          ]}
+          alwaysBounceVertical
+          overScrollMode="always"
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
               onRefresh={() => fetchLoads(true)}
+              colors={[DS.primary]}
+              tintColor={DS.primary}
             />
+          }
+          ListEmptyComponent={
+            <View style={styles.emptyState}>
+              <Text style={styles.emptyStateText}>
+                No pending or accepted loads available to return.
+              </Text>
+            </View>
           }
           renderItem={renderItem}
         />

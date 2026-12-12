@@ -31,15 +31,20 @@ export default function GodownReturnsTodayScreen() {
   const [returns, setReturns] = useState<any[]>([]);
   const [transferReturns, setTransferReturns] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [approvingKey, setApprovingKey] = useState<string | null>(null);
   const [approvingTransferId, setApprovingTransferId] = useState<number | null>(
     null,
   );
 
-  const fetchReturns = async () => {
+  const fetchReturns = useCallback(async (isRefresh = false) => {
     try {
-      setLoading(true);
+      if (isRefresh) {
+        setRefreshing(true);
+      } else {
+        setLoading(true);
+      }
       const [data, transfers] = await Promise.all([
         getReturnsToday(),
         getTransferEmptyReturns().catch(() => []),
@@ -50,8 +55,13 @@ export default function GodownReturnsTodayScreen() {
       console.log("Returns today error:", error);
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
-  };
+  }, []);
+
+  const onRefresh = useCallback(() => {
+    void fetchReturns(true);
+  }, [fetchReturns]);
 
   const handleApproveTransfer = async (id: number) => {
     try {
@@ -68,12 +78,12 @@ export default function GodownReturnsTodayScreen() {
   useFocusEffect(
     useCallback(() => {
       fetchReturns();
-    }, []),
+    }, [fetchReturns]),
   );
 
   useEffect(() => {
     fetchReturns();
-  }, [rangeKey]);
+  }, [fetchReturns, rangeKey]);
 
   const handleApprove = async (
     driverId: number,
@@ -97,7 +107,7 @@ export default function GodownReturnsTodayScreen() {
   };
 
   return (
-    <ScreenContainer>
+    <ScreenContainer refreshing={refreshing} onRefresh={onRefresh}>
       <AppHeader />
 
       <View style={styles.pageHeader}>

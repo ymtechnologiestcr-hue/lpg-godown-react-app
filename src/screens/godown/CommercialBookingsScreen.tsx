@@ -5,7 +5,6 @@ import {
   ActivityIndicator,
   Alert,
   RefreshControl,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -187,7 +186,7 @@ export default function CommercialBookingsScreen() {
     >
       <AppHeader />
 
-      <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
+      <View style={styles.content}>
         <View style={styles.titleRow}>
           <TouchableOpacity onPress={() => router.back()}>
             <Ionicons name="arrow-back" size={26} color={DS.textPrimary} />
@@ -330,7 +329,7 @@ export default function CommercialBookingsScreen() {
             <Text style={styles.emptyText}>No commercial bookings found</Text>
           </View>
         )}
-      </ScrollView>
+      </View>
     </ScreenContainer>
   );
 }

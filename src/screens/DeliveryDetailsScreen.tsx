@@ -1,9 +1,8 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
     ActivityIndicator,
-    ScrollView,
     StyleSheet,
     Text,
     TouchableOpacity,
@@ -11,6 +10,7 @@ import {
 } from "react-native";
 
 import AppHeader from "../components/common/AppHeader";
+import ScreenContainer from "../components/common/ScreenContainer";
 import { DS, TYPO, RADIUS, PALETTE, WEIGHT } from '../constants/designSystem';
 import api from "../services/api";
 
@@ -20,9 +20,15 @@ export default function DeliveryDetailsScreen() {
 
     const [data, setData] = useState<any>(null);
     const [loading, setLoading] = useState(true);
+    const [refreshing, setRefreshing] = useState(false);
 
-    const fetchDetails = async () => {
+    const fetchDetails = useCallback(async (isRefresh = false) => {
         try {
+            if (isRefresh) {
+                setRefreshing(true);
+            } else {
+                setLoading(true);
+            }
             const res = await api.get(`/drivers/deliveries/${saleId}/details`);
 
             if (res.data?.success) {
@@ -32,12 +38,17 @@ export default function DeliveryDetailsScreen() {
             console.log("fetch delivery details error:", err?.response?.data || err);
         } finally {
             setLoading(false);
+            setRefreshing(false);
         }
-    };
+    }, [saleId]);
+
+    const onRefresh = useCallback(() => {
+        void fetchDetails(true);
+    }, [fetchDetails]);
 
     useEffect(() => {
         fetchDetails();
-    }, [saleId]);
+    }, [fetchDetails]);
 
     if (loading) {
         return (
@@ -49,17 +60,20 @@ export default function DeliveryDetailsScreen() {
 
     if (!data) {
         return (
-            <View style={styles.loader}>
-                <Text>No delivery details found</Text>
-            </View>
+            <ScreenContainer refreshing={refreshing} onRefresh={onRefresh}>
+                <AppHeader />
+                <View style={styles.loader}>
+                    <Text>No delivery details found</Text>
+                </View>
+            </ScreenContainer>
         );
     }
 
     return (
-        <View style={styles.screen}>
+        <ScreenContainer refreshing={refreshing} onRefresh={onRefresh}>
             <AppHeader />
 
-            <ScrollView contentContainerStyle={styles.content}>
+            <View style={styles.content}>
                 <View style={styles.titleRow}>
                     <TouchableOpacity onPress={() => router.back()}>
                         <Ionicons name="arrow-back" size={26} color={DS.textPrimary} />
@@ -108,8 +122,8 @@ export default function DeliveryDetailsScreen() {
                     <InfoRow label="Amount" value={`₹${data.payment.amount}`} />
                     <InfoRow label="Status" value={data.payment.status === "SUCCESS" ? "Paid" : data.payment.status} green />
                 </InfoCard>
-            </ScrollView>
-        </View>
+            </View>
+        </ScreenContainer>
     );
 }
 

@@ -1,12 +1,12 @@
 import { Ionicons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { router } from "expo-router";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Alert, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 
 import AppHeader from "../../components/common/AppHeader";
 import ScreenContainer from "../../components/common/ScreenContainer";
-import { AUTH_TOKEN_KEY, AUTH_USER_KEY } from "../../constants/auth";
+import { AGENCY_NAME_KEY, AUTH_TOKEN_KEY, AUTH_USER_KEY } from "../../constants/auth";
 import {
   DS,
   EYEBROW,
@@ -17,6 +17,7 @@ import {
 } from "../../constants/designSystem";
 import { useAuth } from "../../context/AuthContext";
 import { showToast } from "../../components/common/ToastManager";
+import { fetchUserSettings } from "../../services/authService";
 
 const activities = [
   {
@@ -51,15 +52,50 @@ const activities = [
 
 export default function GodownProfileScreen() {
   const [user, setUser] = useState<any>(null);
+  const [refreshing, setRefreshing] = useState(false);
   const { logout } = useAuth();
 
-  useEffect(() => {
-    AsyncStorage.getItem(AUTH_USER_KEY).then((data) => {
-      if (data) {
-        setUser(JSON.parse(data));
+  const loadProfile = useCallback(async () => {
+    try {
+      const data = await AsyncStorage.getItem(AUTH_USER_KEY);
+      if (!data) return;
+      const parsed = JSON.parse(data);
+      setUser(parsed);
+      if (parsed?.id) {
+        const res = await fetchUserSettings(Number(parsed.id)).catch(() => null);
+        if (res?.success && res?.data) {
+          const fetchedAgency = res.data.agency_name || res.data.company_name;
+          const updated = {
+            ...parsed,
+            name: res.data.name || parsed.name,
+            phone: res.data.phone || parsed.phone,
+            email: res.data.email || parsed.email,
+            ...(fetchedAgency ? { agency_name: fetchedAgency } : {}),
+          };
+          setUser(updated);
+          await AsyncStorage.setItem(AUTH_USER_KEY, JSON.stringify(updated));
+          if (fetchedAgency) {
+            await AsyncStorage.setItem(AGENCY_NAME_KEY, fetchedAgency);
+          }
+        }
       }
-    });
+    } catch {
+      // Keep local profile on network error
+    }
   }, []);
+
+  useEffect(() => {
+    void loadProfile();
+  }, [loadProfile]);
+
+  const onRefresh = useCallback(async () => {
+    try {
+      setRefreshing(true);
+      await loadProfile();
+    } finally {
+      setRefreshing(false);
+    }
+  }, [loadProfile]);
 
   const handleSignOut = async () => {
     await logout();
@@ -79,7 +115,7 @@ export default function GodownProfileScreen() {
     user?.agency_name || user?.company_name || "Agency";
 
   return (
-    <ScreenContainer>
+    <ScreenContainer refreshing={refreshing} onRefresh={onRefresh}>
       <AppHeader />
 
       <View style={styles.content}>

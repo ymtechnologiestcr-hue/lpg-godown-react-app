@@ -7,7 +7,6 @@ import {
   Alert,
   Platform,
   RefreshControl,
-  ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -530,10 +529,7 @@ export default function CollectionScreen() {
         </View>
       </View>
 
-      <ScrollView
-        contentContainerStyle={styles.content}
-        showsVerticalScrollIndicator={false}
-      >
+      <View style={styles.content}>
         <View style={styles.tabContainer}>
           <TouchableOpacity
             style={[
@@ -933,7 +929,7 @@ export default function CollectionScreen() {
             )}
           </>
         )}
-      </ScrollView>
+      </View>
 
       <SettleAmountModal
         visible={settleModalVisible}

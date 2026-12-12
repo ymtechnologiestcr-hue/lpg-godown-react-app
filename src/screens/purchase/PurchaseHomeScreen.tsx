@@ -103,8 +103,15 @@ export default function PurchaseHomeScreen() {
         style={styles.scroll}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
+        alwaysBounceVertical
+        overScrollMode="always"
         refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={() => fetchData(true)} />
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => fetchData(true)}
+            colors={[DS.primary]}
+            tintColor={DS.primary}
+          />
         }
       >
         <View style={styles.hero}>
@@ -321,6 +328,7 @@ const styles = StyleSheet.create({
     backgroundColor: DS.background,
   },
   scrollContent: {
+    flexGrow: 1,
     paddingBottom: 0,
   },
   hero: {

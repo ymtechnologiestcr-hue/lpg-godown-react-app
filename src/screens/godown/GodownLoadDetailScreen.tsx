@@ -75,22 +75,32 @@ export default function GodownLoadDetailScreen() {
   const { rangeKey } = useDateRange();
   const [loadData, setLoadData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [approving, setApproving] = useState(false);
   const [failedInvoicePreviewUrl, setFailedInvoicePreviewUrl] = useState<
     string | null
   >(null);
 
-  const fetchLoadDetail = useCallback(async () => {
+  const fetchLoadDetail = useCallback(async (isRefresh = false) => {
     try {
-      setLoading(true);
+      if (isRefresh) {
+        setRefreshing(true);
+      } else {
+        setLoading(true);
+      }
       const data = await getStockInLoadDetail(id);
       setLoadData(data);
     } catch (error) {
       console.log("Stock in detail error:", error);
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   }, [id]);
+
+  const onRefresh = useCallback(() => {
+    void fetchLoadDetail(true);
+  }, [fetchLoadDetail]);
 
   useEffect(() => {
     fetchLoadDetail();
@@ -160,7 +170,7 @@ export default function GodownLoadDetailScreen() {
 
   if (!loadData) {
     return (
-      <ScreenContainer>
+      <ScreenContainer refreshing={refreshing} onRefresh={onRefresh}>
         <AppHeader />
         <View style={styles.content}>
           <Text>No load data found</Text>
@@ -314,7 +324,7 @@ export default function GodownLoadDetailScreen() {
   };
 
   return (
-    <ScreenContainer>
+    <ScreenContainer refreshing={refreshing} onRefresh={onRefresh}>
       <AppHeader />
 
       <View style={styles.content}>

@@ -321,7 +321,11 @@ const styles = StyleSheet.create({
   },
   amountInput: {
     flex: 1,
-    ...TYPO.h5,
+    fontSize: 24,
+    fontWeight: '600',
+    includeFontPadding: false,
+    paddingVertical: 0,
+    textAlignVertical: 'center',
     color: DS.textPrimary,
   },
   notesInput: {
@@ -330,8 +334,11 @@ const styles = StyleSheet.create({
     borderColor: DS.border,
     borderRadius: RADIUS.md,
     paddingHorizontal: 14,
-    height: 44,
-    ...TYPO.b3,
+    paddingVertical: 0,
+    minHeight: 46,
+    fontSize: 14,
+    includeFontPadding: false,
+    textAlignVertical: 'center',
     color: DS.textPrimary,
   },
   uploadCard: {

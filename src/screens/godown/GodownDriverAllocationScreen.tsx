@@ -59,6 +59,7 @@ export default function GodownDriverAllocationScreen() {
   });
   const [quantities, setQuantities] = useState<Record<number, number>>({});
   const [loading, setLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const allocationRequestRef = useRef<{
     fingerprint: string;
@@ -90,6 +91,15 @@ export default function GodownDriverAllocationScreen() {
       return () => clearInterval(refreshInterval);
     }, [fetchProducts]),
   );
+
+  const onRefresh = useCallback(async () => {
+    try {
+      setRefreshing(true);
+      await fetchProducts(false);
+    } finally {
+      setRefreshing(false);
+    }
+  }, [fetchProducts]);
 
   const total = Object.values(quantities).reduce((sum, item) => sum + item, 0);
 
@@ -259,7 +269,7 @@ export default function GodownDriverAllocationScreen() {
   };
 
   return (
-    <ScreenContainer>
+    <ScreenContainer refreshing={refreshing} onRefresh={onRefresh}>
       <AppHeader />
 
       <View style={styles.content}>
@@ -528,14 +538,17 @@ const styles = StyleSheet.create({
   availableTextEmpty: { color: DS.red },
   qtyInput: {
     width: 100,
-    height: 44,
+    minHeight: 46,
     borderWidth: 1,
     borderColor: DS.border,
     borderRadius: RADIUS.md,
     backgroundColor: DS.card,
     color: DS.textPrimary,
-    ...TYPO.s1,
+    fontSize: 18,
+    fontWeight: "600",
+    includeFontPadding: false,
     textAlign: "center",
+    textAlignVertical: "center",
     paddingVertical: 0,
     paddingHorizontal: 12,
   },

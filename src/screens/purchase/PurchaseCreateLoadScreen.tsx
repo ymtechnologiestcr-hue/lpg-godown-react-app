@@ -336,8 +336,8 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   countInput: {
-    width: 74,
-    height: 44,
+    width: 78,
+    minHeight: 46,
     borderRadius: RADIUS.sm,
     borderWidth: 1,
     borderColor: DS.border,
@@ -345,7 +345,10 @@ const styles = StyleSheet.create({
     color: DS.textPrimary,
     fontSize: 16,
     fontWeight: WEIGHT.semibold,
+    includeFontPadding: false,
     textAlign: 'center',
+    textAlignVertical: 'center',
+    paddingVertical: 0,
     paddingHorizontal: 10,
   },
   totalRow: {

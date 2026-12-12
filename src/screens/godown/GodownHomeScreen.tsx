@@ -20,18 +20,28 @@ export default function GodownHomeScreen() {
   const { rangeKey } = useDateRange();
   const [dashboardData, setDashboardData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
 
-  const fetchDashboardData = useCallback(async () => {
+  const fetchDashboardData = useCallback(async (isRefresh = false) => {
     try {
-      setLoading(true);
+      if (isRefresh) {
+        setRefreshing(true);
+      } else {
+        setLoading(true);
+      }
       const data = await getGodownDashboardData();
       setDashboardData(data);
     } catch (error) {
       console.log('Godown dashboard error:', error);
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   }, []);
+
+  const onRefresh = useCallback(() => {
+    void fetchDashboardData(true);
+  }, [fetchDashboardData]);
 
   useFocusEffect(
     useCallback(() => {
@@ -195,7 +205,7 @@ export default function GodownHomeScreen() {
     : [];
 
   return (
-    <ScreenContainer>
+    <ScreenContainer refreshing={refreshing} onRefresh={onRefresh}>
       <AppHeader />
 
       <View style={styles.content}>
