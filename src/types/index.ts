@@ -12,6 +12,9 @@ export type DriverStats = {
   inHandOriginal?: number;
   systemStock?: number;
   newDelivery: number;
+  pendingIocBookings?: number;
+  totalIocBookings?: number;
+  deliveredIocBookings?: number;
 };
 
 export type CustomerType = "NEW" | "EXISTING";
@@ -19,6 +22,7 @@ export type CustomerType = "NEW" | "EXISTING";
 export type DriverDeliveryItem = {
   saleId: number;
   customerId?: number | null;
+  bookingNumber?: string | null;
   customerName: string;
   consumerNumber?: string | null;
   customerType?: CustomerType;

@@ -65,11 +65,19 @@ const RETURN_REASONS: { key: ReturnReason; label: string }[] = [
 ];
 
 type FoundCustomer = {
-  id: number;
+  id: number | null;
   name: string;
   phone: string;
   address?: string;
   consumerNumber?: string;
+  consumerId?: string;
+  bookingNumber?: string;
+  bookingStatus?: "PENDING" | "DELIVERED";
+  bookDate?: string;
+  cashmemoNumber?: string;
+  equipment?: string;
+  totalAmount?: number | null;
+  pendingBookingsCount?: number;
   customerType?: "NEW" | "EXISTING";
   canReturnCylinder?: boolean;
   productType?: string;
@@ -104,6 +112,68 @@ const formatSize = (batch: BatchItem) => {
   if (batch.size) return batch.size;
   const match = batch.productName?.match(/\d+\.?\d*\s?kg/i);
   return match?.[0] || "";
+};
+
+const extractBookingCode = (rawInput: string): string => {
+  const raw = String(rawInput ?? "").trim();
+  if (!raw) return "";
+
+  if (raw.startsWith("{") && raw.endsWith("}")) {
+    try {
+      const parsed = JSON.parse(raw);
+      for (const key of [
+        "bookingNumber",
+        "booking_number",
+        "bookingNo",
+        "bookNo",
+        "book_no",
+        "bookingId",
+        "booking_id",
+        "orderNumber",
+        "order_number",
+        "orderNo",
+        "order_no",
+        "orderId",
+        "order_id",
+      ]) {
+        if (parsed?.[key]) return String(parsed[key]).trim();
+      }
+    } catch {
+      // Fall through to text parsing
+    }
+  }
+
+  const kvMatch = raw.match(
+    /(?:book(?:ing)?\s*(?:no|number|id)?|order\s*(?:no|number|id)?)\s*[:=-]\s*([A-Za-z0-9\-/_.]+)/i,
+  );
+  if (kvMatch?.[1]) {
+    return kvMatch[1].trim();
+  }
+
+  if (/^https?:\/\//i.test(raw) || raw.includes("?")) {
+    try {
+      const queryPart = raw.includes("?") ? raw.split("?")[1] : "";
+      const params = new URLSearchParams(queryPart);
+      for (const key of [
+        "bookingNo",
+        "booking_no",
+        "bookingNumber",
+        "booking_number",
+        "bookNo",
+        "orderNo",
+        "order_no",
+        "orderNumber",
+        "bookingId",
+      ]) {
+        const val = params.get(key);
+        if (val) return val.trim();
+      }
+    } catch {
+      // Ignore query parse failures
+    }
+  }
+
+  return raw;
 };
 
 export default function DeliveriesScreen() {
@@ -548,11 +618,18 @@ export default function DeliveriesScreen() {
     }
   };
 
-  const handleFindCustomer = async (value?: string) => {
-    const searchValue = (value || consumerNumber).trim();
+  const handleFindCustomer = async (
+    value?: string,
+    source: "MANUAL" | "QR" = "MANUAL",
+  ) => {
+    const rawValue = (value || consumerNumber).trim();
+    const searchValue = source === "QR" ? extractBookingCode(rawValue) : rawValue;
 
     if (!searchValue) {
-      Alert.alert("Required", "Please enter consumer number or phone number");
+      Alert.alert(
+        "Required",
+        "Please enter Booking Number, Consumer Number, or Phone number",
+      );
       return;
     }
 
@@ -564,6 +641,15 @@ export default function DeliveriesScreen() {
         name: string;
         phone: string;
         address?: string;
+        consumerNumber?: string;
+        consumerId?: string;
+        bookingNumber?: string;
+        bookingStatus?: "PENDING" | "DELIVERED";
+        bookDate?: string;
+        cashmemoNumber?: string;
+        equipment?: string;
+        totalAmount?: number | null;
+        pendingBookingsCount?: number;
         customerType?: "NEW" | "EXISTING";
         canReturnCylinder?: boolean;
         productType?: string;
@@ -578,10 +664,19 @@ export default function DeliveriesScreen() {
         const resolvedCanReturn = resolvedCustomerType === "EXISTING";
 
         setFoundCustomer({
-          id: validId as any,
+          id: validId,
           name: customer.name || "",
           phone: customer.phone || "",
           address: customer.address || "",
+          consumerNumber: customer.consumerNumber || undefined,
+          consumerId: customer.consumerId || undefined,
+          bookingNumber: customer.bookingNumber || undefined,
+          bookingStatus: customer.bookingStatus || (customer.bookingNumber ? "PENDING" : undefined),
+          bookDate: customer.bookDate || undefined,
+          cashmemoNumber: customer.cashmemoNumber || undefined,
+          equipment: customer.equipment || undefined,
+          totalAmount: customer.totalAmount ?? null,
+          pendingBookingsCount: customer.pendingBookingsCount,
           customerType: resolvedCustomerType,
           canReturnCylinder: resolvedCanReturn,
           productType: customer.productType || "Domestic",
@@ -593,10 +688,18 @@ export default function DeliveriesScreen() {
         // Cache customer record scoped by agency
         await deliveryCache.cacheCustomer(
           {
-            id: validId as any,
+            id: validId,
             name: customer.name || "",
             phone: customer.phone || "",
             address: customer.address || "",
+            consumerNumber: customer.consumerNumber || undefined,
+            consumerId: customer.consumerId || undefined,
+            bookingNumber: customer.bookingNumber || undefined,
+            bookingStatus: customer.bookingStatus || (customer.bookingNumber ? "PENDING" : undefined),
+            bookDate: customer.bookDate || undefined,
+            cashmemoNumber: customer.cashmemoNumber || undefined,
+            equipment: customer.equipment || undefined,
+            totalAmount: customer.totalAmount ?? null,
             customerType: resolvedCustomerType,
             canReturnCylinder: resolvedCanReturn,
             productType: customer.productType || "Domestic",
@@ -625,12 +728,22 @@ export default function DeliveriesScreen() {
 
       const activeAgencyId = await resolveDriverAgencyId();
 
+      // Prevent duplicate offline/queued deliveries for the same Booking Number
+      if (await deliveryCache.isBookingDeliveredOffline(activeAgencyId, searchValue)) {
+        Alert.alert("Booking Already Delivered", "This Booking Is Already Delivered");
+        return;
+      }
+
       // 1. If completely offline, search offline cache and assigned deliveries
       if (!isOnline) {
         const cachedCustomer = activeAgencyId
           ? await deliveryCache.findCachedCustomer(searchValue, activeAgencyId)
           : null;
         if (cachedCustomer) {
+          if (cachedCustomer.bookingStatus === "DELIVERED") {
+            Alert.alert("Booking Already Delivered", "This Booking Is Already Delivered");
+            return;
+          }
           await setupCustomerFound(cachedCustomer);
           showToast("Customer found from offline records", "info");
           return;
@@ -638,16 +751,23 @@ export default function DeliveriesScreen() {
 
         const match = dashboard?.deliveries?.find(
           (d) =>
+            d.bookingNumber?.toLowerCase() === searchValue.toLowerCase() ||
             d.consumerNumber?.includes(searchValue) ||
             d.customerName?.toLowerCase().includes(searchValue.toLowerCase()),
         );
 
         if (match) {
+          if (match.bookingNumber && match.status === "Delivered") {
+            Alert.alert("Booking Already Delivered", "This Booking Is Already Delivered");
+            return;
+          }
           await setupCustomerFound({
             id: match.customerId || null,
             name: match.customerName,
             phone: searchValue,
             address: match.address,
+            consumerNumber: match.consumerNumber || undefined,
+            bookingNumber: match.bookingNumber || undefined,
             customerType: match.customerType,
             canReturnCylinder: match.canReturnCylinder,
             productType: match.cylinderType || "Domestic",
@@ -660,46 +780,80 @@ export default function DeliveriesScreen() {
 
         Alert.alert(
           "Offline Search",
-          "No local record found for this number. Search requires network when customer is not cached.",
+          "No local record found for this Booking / Consumer number. Search requires network when record is not cached.",
         );
         return;
       }
 
-      // 2. Online search
+      // 2. Online lookup (IOC Pending Booking by Booking/Order No + Customer Directory fallback)
       const response = await api.get(
-        `/drivers/customers/find?query=${encodeURIComponent(searchValue)}`,
+        `/drivers/bookings/lookup?code=${encodeURIComponent(searchValue)}&source=${encodeURIComponent(source)}`,
         { timeout: 7000 },
       );
 
       if (response.data?.success && response.data?.data) {
         const customer = response.data.data;
+        const bookingInfo = customer.booking || null;
+
         await setupCustomerFound({
-          id: Number(customer.id),
-          name: customer.name || "",
-          phone: customer.phone || "",
+          id: customer.id ? Number(customer.id) : null,
+          name: customer.name || bookingInfo?.customerName || "",
+          phone: customer.phone || bookingInfo?.customerMobile || "",
           address: customer.address || "",
-          customerType: customer.customerType || "EXISTING",
+          consumerNumber: customer.consumerNumber || bookingInfo?.consumerNumber || undefined,
+          consumerId: customer.consumerId || bookingInfo?.consumerId || undefined,
+          bookingNumber: customer.bookingNumber || bookingInfo?.bookingNumber || undefined,
+          bookingStatus: customer.bookingStatus || bookingInfo?.status || undefined,
+          bookDate: bookingInfo?.bookDate || undefined,
+          cashmemoNumber: bookingInfo?.cashmemoNumber || undefined,
+          equipment: bookingInfo?.equipment || undefined,
+          totalAmount: bookingInfo?.totalAmount ?? null,
+          pendingBookingsCount:
+            typeof customer.pendingBookingsCount === "number"
+              ? customer.pendingBookingsCount
+              : undefined,
+          customerType: customer.customerType || "NEW",
           canReturnCylinder: customer.canReturnCylinder !== false,
-          productType: customer.productType || customer.type || "Domestic",
-          quantity: Number(customer.quantity || 1),
+          productType: customer.productType || bookingInfo?.productType || customer.type || "Domestic",
+          quantity: Number(customer.quantity || bookingInfo?.quantity || 1),
           agencyId: activeAgencyId || undefined,
         });
+
+        if (customer.bookingNumber || bookingInfo?.bookingNumber) {
+          showToast("Customer details retrieved successfully", "success");
+        }
       } else {
-        Alert.alert("Not found", response.data?.message || "Customer not found");
+        Alert.alert("Booking Not Found", response.data?.message || "Booking Not Found");
       }
     } catch (err: any) {
       console.warn("handleFindCustomer error:", err?.response?.data || err.message);
 
-      // If server explicitly responded with 404 (Not Found), customer does not exist in this agency!
-      if (err?.response?.status === 404 || err?.response?.data?.message === "Customer not found") {
-        Alert.alert("Not found", err?.response?.data?.message || "Customer not found");
+      const errCode = err?.response?.data?.code;
+      const errMsg = err?.response?.data?.message;
+
+      if (err?.response?.status === 409 || errCode === "BOOKING_ALREADY_DELIVERED") {
+        const activeAgencyId = await resolveDriverAgencyId();
+        const deliveredBookingNo = err?.response?.data?.data?.bookingNumber;
+        if (activeAgencyId && deliveredBookingNo) {
+          await deliveryCache.markBookingDeliveredOffline(activeAgencyId, deliveredBookingNo);
+        }
+        Alert.alert("Already Delivered", errMsg || "This Booking Is Already Delivered");
+        return;
+      }
+
+      if (err?.response?.status === 404) {
+        const alertTitle =
+          errCode === "NO_BOOKING_EXCEL_UPLOADED" || errCode === "EXCEL_NOT_UPLOADED_TODAY"
+            ? "Booking Excel Update Needed"
+            : "Booking Not Found";
+        Alert.alert(alertTitle, errMsg || "Booking Not Found");
         return;
       }
 
       if (err?.response?.status === 403) {
         Alert.alert(
           "Access Denied",
-          err?.response?.data?.message || "Driver agency could not be determined. Please log in again.",
+          errMsg || "Driver agency could not be determined. Please log in again.",
         );
         return;
       }
@@ -711,14 +865,26 @@ export default function DeliveriesScreen() {
         : null;
 
       if (cachedCustomer) {
+        if (cachedCustomer.bookingStatus === "DELIVERED") {
+          Alert.alert("Already Delivered", "This Booking Is Already Delivered");
+          return;
+        }
         const cachedIsNew =
           cachedCustomer.customerType === "NEW" ||
           cachedCustomer.canReturnCylinder === false;
         setFoundCustomer({
-          id: Number(cachedCustomer.id),
+          id: cachedCustomer.id,
           name: cachedCustomer.name,
           phone: cachedCustomer.phone,
           address: cachedCustomer.address || "",
+          consumerNumber: cachedCustomer.consumerNumber,
+          consumerId: cachedCustomer.consumerId,
+          bookingNumber: cachedCustomer.bookingNumber,
+          bookingStatus: cachedCustomer.bookingStatus,
+          bookDate: cachedCustomer.bookDate,
+          cashmemoNumber: cachedCustomer.cashmemoNumber,
+          equipment: cachedCustomer.equipment,
+          totalAmount: cachedCustomer.totalAmount,
           customerType: cachedIsNew ? "NEW" : "EXISTING",
           canReturnCylinder: !cachedIsNew,
           productType: cachedCustomer.productType || "Domestic",
@@ -731,7 +897,7 @@ export default function DeliveriesScreen() {
         setBatchModalVisible(true);
         showToast("Loaded customer from offline cache", "info");
       } else {
-        Alert.alert("Error", err?.response?.data?.message || "Could not reach server and no offline record was found");
+        Alert.alert("Error", errMsg || "Could not reach server and no offline record was found");
       }
     } finally {
       setFindingCustomer(false);
@@ -741,9 +907,10 @@ export default function DeliveriesScreen() {
   const handleBarcodeScanned = ({ data }: { data: string }) => {
     if (scanned) return;
 
+    const extracted = extractBookingCode(data) || String(data || "").trim();
     setScanned(true);
-    setConsumerNumber(data);
-    handleFindCustomer(data);
+    setConsumerNumber(extracted);
+    handleFindCustomer(extracted, "QR");
 
     setTimeout(() => {
       setScanned(false);
@@ -1071,6 +1238,9 @@ export default function DeliveriesScreen() {
         customer_name: foundCustomer.name,
         phone: foundCustomer.phone,
         address: foundCustomer.address,
+        booking_number: foundCustomer.bookingNumber || undefined,
+        consumer_number: foundCustomer.consumerNumber || undefined,
+        consumer_id: foundCustomer.consumerId || undefined,
 
         cylinder_type: selectedBatch.productType,
         product_id: selectedBatch.productId,
@@ -1127,11 +1297,19 @@ export default function DeliveriesScreen() {
         await deliveryCache.cacheCustomer(
           {
             ...foundCustomer,
+            bookingStatus: foundCustomer.bookingNumber ? "DELIVERED" : foundCustomer.bookingStatus,
             customerType: "EXISTING",
             canReturnCylinder: true,
           },
           activeAgencyId || undefined,
         );
+
+        if (foundCustomer.bookingNumber) {
+          await deliveryCache.markBookingDeliveredOffline(
+            activeAgencyId,
+            foundCustomer.bookingNumber,
+          );
+        }
 
         // Optimistically update dashboard
         setDashboard((prev) => {
@@ -1179,7 +1357,7 @@ export default function DeliveriesScreen() {
         return;
       }
 
-      await api.post("/drivers/sales", salePayload);
+      const saleRes = await api.post("/drivers/sales", salePayload);
 
       // Optimistically decrement local cached batch so immediate next sale has fresh count
       await deliveryCache.decrementBatchPending(
@@ -1192,11 +1370,36 @@ export default function DeliveriesScreen() {
       await deliveryCache.cacheCustomer(
         {
           ...foundCustomer,
+          bookingStatus: foundCustomer.bookingNumber ? "DELIVERED" : foundCustomer.bookingStatus,
           customerType: "EXISTING",
           canReturnCylinder: true,
         },
         activeAgencyId || undefined,
       );
+
+      if (foundCustomer.bookingNumber) {
+        await deliveryCache.markBookingDeliveredOffline(
+          activeAgencyId,
+          foundCustomer.bookingNumber,
+        );
+        const serverPending = saleRes?.data?.data?.booking?.pendingBookingsCount;
+        setDashboard((prev) => {
+          if (!prev) return prev;
+          const prevPending = Number(prev.stats?.pendingIocBookings || 0);
+          const nextPending =
+            typeof serverPending === "number"
+              ? serverPending
+              : Math.max(0, prevPending - 1);
+          return {
+            ...prev,
+            stats: {
+              ...prev.stats,
+              pendingIocBookings: nextPending,
+              deliveredIocBookings: (prev.stats?.deliveredIocBookings || 0) + 1,
+            },
+          };
+        });
+      }
 
       setCreateSaleVisible(false);
       setFoundCustomer(null);
@@ -1254,6 +1457,9 @@ export default function DeliveriesScreen() {
               customer_name: foundCustomer.name,
               phone: foundCustomer.phone,
               address: foundCustomer.address,
+              booking_number: foundCustomer.bookingNumber || undefined,
+              consumer_number: foundCustomer.consumerNumber || undefined,
+              consumer_id: foundCustomer.consumerId || undefined,
               cylinder_type: selectedBatch.productType,
               product_id: selectedBatch.productId,
               quantity: orderedQty,
@@ -1284,11 +1490,31 @@ export default function DeliveriesScreen() {
             },
           });
 
+          const fallbackAgencyId = await resolveDriverAgencyId();
+          await deliveryCache.markBookingDeliveredOffline(
+            fallbackAgencyId,
+            foundCustomer.bookingNumber,
+          );
           setCreateSaleVisible(false);
           setFoundCustomer(null);
           resetCreateSaleForm();
           showToast("Poor network — sale saved locally and will sync in background.", "info");
         }
+      } else if (
+        err?.response?.status === 409 ||
+        err?.response?.data?.code === "BOOKING_ALREADY_DELIVERED"
+      ) {
+        const activeAgencyId = await resolveDriverAgencyId();
+        if (foundCustomer?.bookingNumber) {
+          await deliveryCache.markBookingDeliveredOffline(
+            activeAgencyId,
+            foundCustomer.bookingNumber,
+          );
+        }
+        Alert.alert(
+          "Already Delivered",
+          err?.response?.data?.message || "This Booking Is Already Delivered",
+        );
       } else {
         Alert.alert(
           "Error",
@@ -1322,6 +1548,8 @@ export default function DeliveriesScreen() {
       inHandRemaining,
       inHandOriginal,
       systemStock: Number(dashboard?.stats?.systemStock ?? 0),
+      pendingIocBookings: Number(dashboard?.stats?.pendingIocBookings ?? 0),
+      totalIocBookings: Number(dashboard?.stats?.totalIocBookings ?? 0),
     };
   }, [dashboard]);
 
@@ -1479,6 +1707,27 @@ export default function DeliveriesScreen() {
                   </Text>
                 </View>
 
+                {metrics.totalIocBookings > 0 && (
+                  <View style={styles.detailRow}>
+                    <View style={styles.detailIconTransparent}>
+                      <Ionicons
+                        name="qr-code-outline"
+                        size={20}
+                        color={DS.primary}
+                      />
+                    </View>
+                    <Text style={styles.detailLabel}>Pending IOC Bookings</Text>
+                    <Text
+                      style={[
+                        styles.detailValue,
+                        { color: DS.primary, fontWeight: "bold" },
+                      ]}
+                    >
+                      {String(metrics.pendingIocBookings).padStart(2, "0")}
+                    </Text>
+                  </View>
+                )}
+
                 <TouchableOpacity
                   activeOpacity={0.7}
                   style={styles.detailRow}
@@ -1627,12 +1876,13 @@ export default function DeliveriesScreen() {
         finderMode={finderMode}
         consumerNumber={consumerNumber}
         findingCustomer={findingCustomer}
+        pendingBookingsCount={metrics.pendingIocBookings}
         permission={permission}
         scanned={scanned}
         onClose={handleCloseFinder}
         onModeChange={handleSwitchFinderMode}
         onConsumerNumberChange={setConsumerNumber}
-        onFind={() => handleFindCustomer()}
+        onFind={() => handleFindCustomer(undefined, "MANUAL")}
         onBarcodeScanned={handleBarcodeScanned}
         requestPermission={requestPermission}
       />
@@ -1717,6 +1967,7 @@ function FindCustomerModal({
   finderMode,
   consumerNumber,
   findingCustomer,
+  pendingBookingsCount,
   permission,
   scanned,
   onClose,
@@ -1730,6 +1981,7 @@ function FindCustomerModal({
   finderMode: FinderMode;
   consumerNumber: string;
   findingCustomer: boolean;
+  pendingBookingsCount?: number;
   permission: any;
   scanned: boolean;
   onClose: () => void;
@@ -1800,7 +2052,14 @@ function FindCustomerModal({
                   <View style={styles.finderHandle} />
 
                   <View style={styles.finderHeader}>
-                    <Text style={styles.finderTitle}>Find Customer</Text>
+                    <View>
+                      <Text style={styles.finderTitle}>Find Customer / Booking</Text>
+                      {typeof pendingBookingsCount === "number" && pendingBookingsCount > 0 ? (
+                        <Text style={styles.pendingBookingHint}>
+                          Pending IOC Bookings: {pendingBookingsCount}
+                        </Text>
+                      ) : null}
+                    </View>
 
                     <TouchableOpacity onPress={onClose}>
                       <Ionicons
@@ -1862,14 +2121,16 @@ function FindCustomerModal({
                   {finderMode === "NUMBER" ? (
                     <View>
                       <Text style={styles.inputLabel}>
-                        Consumer Number / Phone
+                        Booking Number / Consumer # / Phone
                       </Text>
 
                       <TextInput
                         style={styles.consumerInput}
-                        placeholder="e.g. 9876543210"
+                        placeholder="e.g. 2-006199463297 or 9876543210"
                         placeholderTextColor={DS.textSecondary}
-                        keyboardType="phone-pad"
+                        keyboardType="default"
+                        autoCapitalize="characters"
+                        autoCorrect={false}
                         value={consumerNumber}
                         onChangeText={onConsumerNumberChange}
                       />
@@ -1959,7 +2220,7 @@ function FindCustomerModal({
                           </View>
 
                           <Text style={styles.scanHelp}>
-                            Point camera at the customer&apos;s QR code.
+                            Point camera at the IOC invoice QR code (Booking Number), or switch to Enter Number if unreadable.
                           </Text>
                         </>
                       )}
@@ -2105,10 +2366,31 @@ function BatchSelectionModal({
               </View>
             </View>
             <Text style={styles.batchCustomerMeta}>
-              {customer?.phone || ""}
-              {/* · {customer?.productType || "Domestic"} ·
-              Qty {customer?.quantity || 1} */}
+              {customer?.phone ? `Mobile: ${customer.phone}` : ""}
+              {customer?.consumerNumber ? `${customer?.phone ? " · " : ""}Consumer #: ${customer.consumerNumber}` : ""}
             </Text>
+            {customer?.bookingNumber ? (
+              <View style={styles.bookingDetailsCard}>
+                <Text style={styles.bookingDetailsTitle}>Customer Booking Details</Text>
+                <Text style={styles.bookingDetailLine}>
+                  Booking Number: <Text style={styles.bookingDetailStrong}>{customer.bookingNumber}</Text>
+                </Text>
+                <Text style={styles.bookingDetailLine}>
+                  Consumer Number: <Text style={styles.bookingDetailStrong}>{customer.consumerNumber || "-"}</Text>
+                </Text>
+                <Text style={styles.bookingDetailLine}>
+                  Booking Status:{" "}
+                  <Text style={styles.bookingDetailStrong}>
+                    {customer.bookingStatus === "DELIVERED" ? "Delivered" : "Pending"}
+                  </Text>
+                </Text>
+                {customer.equipment ? (
+                  <Text style={styles.bookingDetailLine}>
+                    Equipment: {customer.equipment} (Qty: {customer.quantity || 1})
+                  </Text>
+                ) : null}
+              </View>
+            ) : null}
           </View>
 
           {/* Sale / Return toggle */}
@@ -2596,20 +2878,40 @@ function ConfirmNewSaleModal({
                   </View>
                 </View>
 
-                <View style={styles.customerAddressRow}>
-                  <Ionicons
-                    name="location-outline"
-                    size={18}
-                    color={DS.textSecondary}
-                  />
-                  <Text style={styles.customerPreviewAddress}>
-                    {customer?.address || ""}
-                  </Text>
-                </View>
+                {customer?.address ? (
+                  <View style={styles.customerAddressRow}>
+                    <Ionicons
+                      name="location-outline"
+                      size={18}
+                      color={DS.textSecondary}
+                    />
+                    <Text style={styles.customerPreviewAddress}>
+                      {customer.address}
+                    </Text>
+                  </View>
+                ) : null}
+
+                {customer?.bookingNumber ? (
+                  <View style={styles.bookingDetailsCard}>
+                    <Text style={styles.bookingDetailsTitle}>Customer Booking Details</Text>
+                    <Text style={styles.bookingDetailLine}>
+                      Booking Number: <Text style={styles.bookingDetailStrong}>{customer.bookingNumber}</Text>
+                    </Text>
+                    <Text style={styles.bookingDetailLine}>
+                      Consumer Number: <Text style={styles.bookingDetailStrong}>{customer.consumerNumber || "-"}</Text>
+                    </Text>
+                    <Text style={styles.bookingDetailLine}>
+                      Booking Status:{" "}
+                      <Text style={styles.bookingDetailStrong}>
+                        {customer.bookingStatus === "DELIVERED" ? "Delivered" : "Pending"}
+                      </Text>
+                    </Text>
+                  </View>
+                ) : null}
 
                 <Text style={styles.customerPreviewMeta}>
-                  {formatBatchType(batch?.productType)} · Qty: {orderedQty} ·{" "}
-                  {customer?.phone || ""}
+                  {formatBatchType(batch?.productType)} · Qty: {orderedQty}
+                  {customer?.phone ? ` · ${customer.phone}` : ""}
                 </Text>
               </View>
 
@@ -3276,6 +3578,35 @@ const styles = StyleSheet.create({
   batchCustomerMeta: {
     ...TYPO.b3,
     color: DS.textSecondary,
+  },
+  pendingBookingHint: {
+    ...TYPO.b3,
+    color: DS.primary,
+    fontWeight: "600",
+    marginTop: 2,
+  },
+  bookingDetailsCard: {
+    marginTop: 10,
+    backgroundColor: DS.card,
+    borderWidth: 1,
+    borderColor: DS.border,
+    borderRadius: RADIUS.md,
+    padding: 10,
+    gap: 3,
+  },
+  bookingDetailsTitle: {
+    ...TYPO.b3,
+    fontWeight: "700",
+    color: DS.primary,
+    marginBottom: 2,
+  },
+  bookingDetailLine: {
+    ...TYPO.b3,
+    color: DS.textSecondary,
+  },
+  bookingDetailStrong: {
+    fontWeight: "700",
+    color: DS.textPrimary,
   },
   batchSubtitle: {
     ...TYPO.b3,

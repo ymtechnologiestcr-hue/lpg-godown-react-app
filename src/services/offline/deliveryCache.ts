@@ -6,6 +6,7 @@ const CACHE_KEY_PREFIX = "@lpg_driver_deliveries_cache_";
 const BATCHES_CACHE_KEY_PREFIX = "@lpg_driver_batches_cache_";
 const CUSTOMERS_CACHE_KEY_PREFIX = "@lpg_cached_customers_agency_";
 const LEGACY_CUSTOMERS_CACHE_KEY = "@lpg_cached_customers_v1";
+const DELIVERED_BOOKINGS_CACHE_KEY_PREFIX = "@lpg_delivered_bookings_agency_";
 
 export type CachedDeliveryItem = DriverDeliveryItem & {
   isOfflineQueued?: boolean;
@@ -18,11 +19,18 @@ export type CachedDeliveriesResponse = Omit<DriverDeliveriesResponse, "deliverie
 };
 
 export interface CachedCustomer {
-  id: number;
+  id: number | null;
   name: string;
   phone: string;
   address?: string;
   consumerNumber?: string;
+  consumerId?: string;
+  bookingNumber?: string;
+  bookingStatus?: "PENDING" | "DELIVERED";
+  bookDate?: string;
+  cashmemoNumber?: string;
+  equipment?: string;
+  totalAmount?: number | null;
   customerType?: CustomerType;
   canReturnCylinder?: boolean;
   productType?: string;
@@ -116,8 +124,9 @@ class DeliveryCacheManager {
 
         const saleItem: CachedDeliveryItem = {
           saleId: action.metadata.saleId || -Date.now(),
+          bookingNumber: action.payload?.booking_number || null,
           customerName: action.metadata.customerName || "Customer",
-          consumerNumber: null,
+          consumerNumber: action.payload?.consumer_number || null,
           address: action.payload?.address || "Delivery Address",
           product: action.payload?.cylinder_type || "Domestic",
           quantity: Number(action.payload?.quantity || 1),
@@ -139,6 +148,10 @@ class DeliveryCacheManager {
           stats.allocated = (stats.allocated || 0) + saleItem.quantity;
           stats.delivered = (stats.delivered || 0) + saleItem.quantity;
           stats.empties = (stats.empties || 0) + Number(action.payload?.empty_cylinder_qty || 0);
+          if (action.payload?.booking_number && typeof stats.pendingIocBookings === "number") {
+            stats.pendingIocBookings = Math.max(0, stats.pendingIocBookings - 1);
+            stats.deliveredIocBookings = (stats.deliveredIocBookings || 0) + 1;
+          }
         }
       }
     }
@@ -258,11 +271,18 @@ class DeliveryCacheManager {
    */
   public async cacheCustomer(
     customer: {
-      id: number;
+      id: number | null;
       name: string;
       phone: string;
       address?: string;
       consumerNumber?: string;
+      consumerId?: string;
+      bookingNumber?: string;
+      bookingStatus?: "PENDING" | "DELIVERED";
+      bookDate?: string;
+      cashmemoNumber?: string;
+      equipment?: string;
+      totalAmount?: number | null;
       customerType?: CustomerType;
       canReturnCylinder?: boolean;
       productType?: string;
@@ -277,7 +297,12 @@ class DeliveryCacheManager {
 
       const cacheKey = `${CUSTOMERS_CACHE_KEY_PREFIX}${targetAgencyId}`;
       const existing = await this.getCachedCustomers(targetAgencyId);
-      const filtered = existing.filter((c) => c.id !== customer.id && c.phone !== customer.phone);
+      const filtered = existing.filter((c) => {
+        if (customer.bookingNumber && c.bookingNumber === customer.bookingNumber) return false;
+        if (customer.id && c.id === customer.id) return false;
+        if (customer.phone && c.phone === customer.phone) return false;
+        return true;
+      });
       const updated: CachedCustomer[] = [
         { ...customer, agencyId: targetAgencyId, lastUsedAt: Date.now() },
         ...filtered,
@@ -309,11 +334,57 @@ class DeliveryCacheManager {
     return (
       customers.find(
         (c) =>
+          c.bookingNumber?.toLowerCase() === q ||
+          c.bookingNumber?.toLowerCase().includes(q) ||
           c.phone?.toLowerCase().includes(q) ||
           c.consumerNumber?.toLowerCase().includes(q) ||
           c.name?.toLowerCase().includes(q),
       ) || null
     );
+  }
+
+  public async markBookingDeliveredOffline(
+    agencyId: number | null | undefined,
+    bookingNumber: string | null | undefined,
+  ): Promise<void> {
+    if (!agencyId || !bookingNumber) return;
+    try {
+      const key = `${DELIVERED_BOOKINGS_CACHE_KEY_PREFIX}${agencyId}`;
+      const raw = await AsyncStorage.getItem(key);
+      const list: string[] = raw ? JSON.parse(raw) : [];
+      const normalized = String(bookingNumber).trim();
+      if (!list.includes(normalized)) {
+        const next = [normalized, ...list].slice(0, 300);
+        await AsyncStorage.setItem(key, JSON.stringify(next));
+      }
+      const existing = await this.getCachedCustomers(agencyId);
+      const updated = existing.map((c) =>
+        c.bookingNumber === normalized ? { ...c, bookingStatus: "DELIVERED" as const } : c,
+      );
+      await AsyncStorage.setItem(
+        `${CUSTOMERS_CACHE_KEY_PREFIX}${agencyId}`,
+        JSON.stringify(updated),
+      );
+    } catch (e) {
+      console.warn("markBookingDeliveredOffline error:", e);
+    }
+  }
+
+  public async isBookingDeliveredOffline(
+    agencyId: number | null | undefined,
+    bookingNumber: string | null | undefined,
+  ): Promise<boolean> {
+    if (!agencyId || !bookingNumber) return false;
+    try {
+      const raw = await AsyncStorage.getItem(
+        `${DELIVERED_BOOKINGS_CACHE_KEY_PREFIX}${agencyId}`,
+      );
+      if (!raw) return false;
+      const list: string[] = JSON.parse(raw);
+      return list.includes(String(bookingNumber).trim());
+    } catch {
+      return false;
+    }
   }
 
   public async clearCustomerCache(agencyId?: number): Promise<void> {
