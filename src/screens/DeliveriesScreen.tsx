@@ -205,7 +205,7 @@ export default function DeliveriesScreen() {
   const [confirmLoading, setConfirmLoading] = useState(false);
 
   const [finderVisible, setFinderVisible] = useState(false);
-  const [finderMode, setFinderMode] = useState<FinderMode>("NUMBER");
+  const [finderMode, setFinderMode] = useState<FinderMode>("QR");
   const [consumerNumber, setConsumerNumber] = useState("");
   const [findingCustomer, setFindingCustomer] = useState(false);
   const [scanned, setScanned] = useState(false);
@@ -554,11 +554,15 @@ export default function DeliveriesScreen() {
     setReturnSubmitting(false);
   };
 
-  const handleOpenFinder = () => {
+  const handleOpenFinder = async () => {
     setFinderVisible(true);
-    setFinderMode("NUMBER");
+    setFinderMode("QR");
     setConsumerNumber("");
     setScanned(false);
+
+    if (!permission?.granted) {
+      await requestPermission();
+    }
   };
 
   const handleCloseFinder = () => {
@@ -905,16 +909,14 @@ export default function DeliveriesScreen() {
   };
 
   const handleBarcodeScanned = ({ data }: { data: string }) => {
-    if (scanned) return;
+    if (scanned || findingCustomer) return;
 
     const extracted = extractBookingCode(data) || String(data || "").trim();
+    if (!extracted) return;
+
     setScanned(true);
     setConsumerNumber(extracted);
     handleFindCustomer(extracted, "QR");
-
-    setTimeout(() => {
-      setScanned(false);
-    }, 1500);
   };
 
   const handleBatchSelect = (batch: BatchItem) => {
@@ -1879,6 +1881,7 @@ export default function DeliveriesScreen() {
         pendingBookingsCount={metrics.pendingIocBookings}
         permission={permission}
         scanned={scanned}
+        onResetScan={() => setScanned(false)}
         onClose={handleCloseFinder}
         onModeChange={handleSwitchFinderMode}
         onConsumerNumberChange={setConsumerNumber}
@@ -1970,6 +1973,7 @@ function FindCustomerModal({
   pendingBookingsCount,
   permission,
   scanned,
+  onResetScan,
   onClose,
   onModeChange,
   onConsumerNumberChange,
@@ -1984,6 +1988,7 @@ function FindCustomerModal({
   pendingBookingsCount?: number;
   permission: any;
   scanned: boolean;
+  onResetScan: () => void;
   onClose: () => void;
   onModeChange: (mode: FinderMode) => void;
   onConsumerNumberChange: (value: string) => void;
@@ -2193,10 +2198,17 @@ function FindCustomerModal({
                               style={StyleSheet.absoluteFillObject}
                               facing="back"
                               barcodeScannerSettings={{
-                                barcodeTypes: ["qr"],
+                                barcodeTypes: [
+                                  "qr",
+                                  "code128",
+                                  "code39",
+                                  "ean13",
+                                  "pdf417",
+                                  "datamatrix",
+                                ],
                               }}
                               onBarcodeScanned={
-                                scanned ? undefined : onBarcodeScanned
+                                scanned || findingCustomer ? undefined : onBarcodeScanned
                               }
                             />
 
@@ -2217,6 +2229,29 @@ function FindCustomerModal({
                                 ]}
                               />
                             </View>
+
+                            {findingCustomer ? (
+                              <View style={styles.scanOverlayStatus}>
+                                <ActivityIndicator color={DS.white} />
+                                <Text style={styles.scanOverlayStatusText}>
+                                  Fetching booking details...
+                                </Text>
+                              </View>
+                            ) : scanned ? (
+                              <TouchableOpacity
+                                style={styles.scanAgainButton}
+                                onPress={onResetScan}
+                              >
+                                <Ionicons
+                                  name="refresh-outline"
+                                  size={20}
+                                  color={DS.white}
+                                />
+                                <Text style={styles.scanOverlayStatusText}>
+                                  Tap to Scan Again
+                                </Text>
+                              </TouchableOpacity>
+                            ) : null}
                           </View>
 
                           <Text style={styles.scanHelp}>
@@ -3514,6 +3549,39 @@ const styles = StyleSheet.create({
     textAlign: "center",
     color: DS.textSecondary,
     marginTop: 18,
+  },
+  scanOverlayStatus: {
+    position: "absolute",
+    left: 16,
+    right: 16,
+    bottom: 16,
+    backgroundColor: "rgba(17, 24, 39, 0.85)",
+    borderRadius: RADIUS.md,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+  },
+  scanAgainButton: {
+    position: "absolute",
+    left: 16,
+    right: 16,
+    bottom: 16,
+    backgroundColor: DS.primary,
+    borderRadius: RADIUS.md,
+    paddingVertical: 11,
+    paddingHorizontal: 14,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+  },
+  scanOverlayStatusText: {
+    ...TYPO.b2,
+    color: DS.white,
+    fontWeight: "600",
   },
   permissionBox: {
     height: 360,
