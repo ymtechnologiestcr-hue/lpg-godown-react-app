@@ -201,6 +201,8 @@ export default function TabsLayout() {
       <Tabs.Screen name="stock-detail/[type]" options={{ href: null }} />
       <Tabs.Screen name="driver-allocation/[id]" options={{ href: null }} />
       <Tabs.Screen name="driver-in-hand-stock" options={{ href: null }} />
+      <Tabs.Screen name="pdc-register" options={{ href: null }} />
+      <Tabs.Screen name="sqc-register" options={{ href: null }} />
 
       {/* Purchase detail screens */}
       <Tabs.Screen name="purchase/create-load" options={{ href: null }} />

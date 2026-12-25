@@ -196,7 +196,11 @@ export default function DeliveriesScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
 
-  const [activeTab, setActiveTab] = useState<"TODAY" | "COMMERCIAL">("TODAY");
+  const [activeTab, setActiveTab] = useState<"TODAY" | "COMMERCIAL" | "COMPLAINTS">("TODAY");
+  const [driverComplaints, setDriverComplaints] = useState<any[]>([]);
+  const [complaintsLoading, setComplaintsLoading] = useState(false);
+  const [acceptingComplaintId, setAcceptingComplaintId] = useState<number | null>(null);
+  const [activeComplaint, setActiveComplaint] = useState<any | null>(null);
 
   const [confirmVisible, setConfirmVisible] = useState(false);
   const [selectedSale, setSelectedSale] = useState<DriverDeliveryItem | null>(
@@ -411,10 +415,27 @@ export default function DeliveriesScreen() {
     return unsub;
   }, [fetchDeliveries]);
 
+  const fetchDriverComplaints = useCallback(async () => {
+    try {
+      const activeDriverId = await resolveDriverId();
+      if (!activeDriverId) return;
+      setComplaintsLoading(true);
+      const res = await api.get(`/drivers/${activeDriverId}/complaints`);
+      if (res.data?.success && Array.isArray(res.data.data)) {
+        setDriverComplaints(res.data.data);
+      }
+    } catch {
+      // non-blocking when offline
+    } finally {
+      setComplaintsLoading(false);
+    }
+  }, [resolveDriverId]);
+
   useFocusEffect(
     useCallback(() => {
       fetchDeliveries();
-    }, [fetchDeliveries, rangeKey]),
+      void fetchDriverComplaints();
+    }, [fetchDeliveries, fetchDriverComplaints, rangeKey]),
   );
 
   const onRefresh = async () => {
@@ -919,12 +940,44 @@ export default function DeliveriesScreen() {
     handleFindCustomer(extracted, "QR");
   };
 
+  const handleAcceptComplaint = async (complaint: any) => {
+    try {
+      setAcceptingComplaintId(complaint.id);
+      await api.put(`/drivers/complaints/${complaint.id}/accept`);
+      await fetchDriverComplaints();
+      Alert.alert("Accepted", "Complaint accepted. You can now supply a ₹0 replacement cylinder.");
+    } catch (err: any) {
+      Alert.alert("Error", err?.response?.data?.message || "Failed to accept complaint.");
+    } finally {
+      setAcceptingComplaintId(null);
+    }
+  };
+
+  const handleStartComplaintSupply = async (complaint: any) => {
+    setActiveComplaint(complaint);
+    setFoundCustomer({
+      id: complaint.customerId || 0,
+      name: complaint.customerName || "Customer",
+      phone: complaint.phone || "",
+      address: complaint.address || "",
+      consumerNumber: complaint.consumerNumber || "",
+      customerType: complaint.customerType || "EXISTING",
+      canReturnCylinder: true,
+    } as any);
+    resetCreateSaleForm(false);
+    setTransactionType("SALE");
+    setSaleAmount("0");
+    await fetchAvailableBatches();
+    setBatchModalVisible(true);
+  };
+
   const handleBatchSelect = (batch: BatchItem) => {
     const isNewCustomer =
       foundCustomer?.canReturnCylinder === false ||
       foundCustomer?.customerType === "NEW";
     setSelectedBatch(batch);
-    setSaleAmount(String(batch.productPrice || 0));
+    setSaleQty(1);
+    setSaleAmount(activeComplaint ? "0" : String(batch.productPrice || 0));
     setTransportationCharge("");
     setEmptyCylinderQty(isNewCustomer ? 0 : 1);
     setPendingCreateSaleOpen(true);
@@ -1157,15 +1210,23 @@ export default function DeliveriesScreen() {
   useEffect(() => {
     if (!selectedBatch) return;
 
+    if (activeComplaint) {
+      setSaleAmount("0");
+      return;
+    }
     if (salePaymentMethod === "ONLINE") {
       setSaleAmount("0");
       return;
     }
 
+    const isNewCust =
+      foundCustomer?.canReturnCylinder === false ||
+      foundCustomer?.customerType === "NEW";
     const unitPrice = Number(selectedBatch.productPrice || 0);
-    const orderedQty = selectedBatch.productType === "COMMERCIAL" ? saleQty : 1;
+    const orderedQty =
+      selectedBatch.productType === "COMMERCIAL" || isNewCust ? saleQty : 1;
     setSaleAmount(String(unitPrice * orderedQty));
-  }, [selectedBatch, saleQty, salePaymentMethod]);
+  }, [selectedBatch, saleQty, salePaymentMethod, foundCustomer, activeComplaint]);
 
   const handleCreateSaleFromCustomer = async (skipOtp = false) => {
     if (!foundCustomer) return;
@@ -1195,12 +1256,12 @@ export default function DeliveriesScreen() {
         return;
       }
 
-      const orderedQty =
-        selectedBatch.productType === "COMMERCIAL" ? saleQty : 1;
-      const isDomestic = selectedBatch.productType !== "COMMERCIAL";
       const isNewCustomer =
         foundCustomer.canReturnCylinder === false ||
         foundCustomer.customerType === "NEW";
+      const orderedQty =
+        selectedBatch.productType === "COMMERCIAL" || isNewCustomer ? saleQty : 1;
+      const isDomestic = selectedBatch.productType !== "COMMERCIAL";
       const effectiveEmptyQty = isNewCustomer ? 0 : Number(emptyCylinderQty || 0);
 
       // Empty cylinders must match the delivered quantity only for existing DOMESTIC customers.
@@ -1223,13 +1284,14 @@ export default function DeliveriesScreen() {
       const emptyCylinderStatus =
         effectiveEmptyQty > 0 ? "DELIVERED" : "PENDING";
 
+      const isComplaintSupply = Boolean(activeComplaint);
       const unitPrice = Number(selectedBatch.productPrice || 0);
-      const baseAmount = salePaymentMethod === "ONLINE"
+      const baseAmount = isComplaintSupply || salePaymentMethod === "ONLINE"
         ? 0
         : unitPrice > 0
           ? unitPrice * orderedQty
           : Number(saleAmount || 0);
-      const transportationChargeAmount = Number(transportationCharge) || 0;
+      const transportationChargeAmount = isComplaintSupply ? 0 : Number(transportationCharge) || 0;
       const transportationTaxRate = selectedBatch.productType === "COMMERCIAL" ? 0.18 : 0.05;
       const transportationChargeTax = Math.round(transportationChargeAmount * transportationTaxRate * 100) / 100;
       const totalAmount = baseAmount + transportationChargeAmount + transportationChargeTax;
@@ -1243,6 +1305,9 @@ export default function DeliveriesScreen() {
         booking_number: foundCustomer.bookingNumber || undefined,
         consumer_number: foundCustomer.consumerNumber || undefined,
         consumer_id: foundCustomer.consumerId || undefined,
+        ...(isComplaintSupply
+          ? { complaint_id: activeComplaint.id, is_complaint_replacement: true }
+          : {}),
 
         cylinder_type: selectedBatch.productType,
         product_id: selectedBatch.productId,
@@ -1343,6 +1408,7 @@ export default function DeliveriesScreen() {
         });
 
         setCreateSaleVisible(false);
+        setActiveComplaint(null);
         setFoundCustomer(null);
         resetCreateSaleForm();
         showToast(
@@ -1404,6 +1470,10 @@ export default function DeliveriesScreen() {
       }
 
       setCreateSaleVisible(false);
+      if (activeComplaint) {
+        setActiveComplaint(null);
+        void fetchDriverComplaints();
+      }
       setFoundCustomer(null);
       resetCreateSaleForm();
       setCreateSaleLoading(false);
@@ -1425,21 +1495,23 @@ export default function DeliveriesScreen() {
       if (isNetworkIssue) {
         const activeDriverId = await resolveDriverId();
         if (activeDriverId && foundCustomer && selectedBatch) {
-          const orderedQty =
-            selectedBatch.productType === "COMMERCIAL" ? saleQty : 1;
           const isNewCustomerFallback =
             foundCustomer.canReturnCylinder === false ||
             foundCustomer.customerType === "NEW";
+          const orderedQty =
+            selectedBatch.productType === "COMMERCIAL" || isNewCustomerFallback
+              ? saleQty
+              : 1;
           const fallbackEmptyQty = isNewCustomerFallback
             ? 0
             : Number(emptyCylinderQty || 0);
           const unitPrice = Number(selectedBatch.productPrice || 0);
-          const baseAmount = salePaymentMethod === "ONLINE"
+          const baseAmount = activeComplaint || salePaymentMethod === "ONLINE"
             ? 0
             : unitPrice > 0
               ? unitPrice * orderedQty
               : Number(saleAmount || 0);
-          const transportationChargeAmount = Number(transportationCharge) || 0;
+          const transportationChargeAmount = activeComplaint ? 0 : Number(transportationCharge) || 0;
           const transportationTaxRate = selectedBatch.productType === "COMMERCIAL" ? 0.18 : 0.05;
           const transportationChargeTax = Math.round(transportationChargeAmount * transportationTaxRate * 100) / 100;
           const totalAmount = baseAmount + transportationChargeAmount + transportationChargeTax;
@@ -1498,6 +1570,7 @@ export default function DeliveriesScreen() {
             foundCustomer.bookingNumber,
           );
           setCreateSaleVisible(false);
+          setActiveComplaint(null);
           setFoundCustomer(null);
           resetCreateSaleForm();
           showToast("Poor network — sale saved locally and will sync in background.", "info");
@@ -1813,9 +1886,132 @@ export default function DeliveriesScreen() {
                     Commercial
                   </Text>
                 </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[
+                    styles.segmentTab,
+                    activeTab === "COMPLAINTS" && styles.segmentTabActive,
+                  ]}
+                  onPress={() => {
+                    setActiveTab("COMPLAINTS");
+                    void fetchDriverComplaints();
+                  }}
+                >
+                  <Text
+                    style={[
+                      styles.segmentText,
+                      activeTab === "COMPLAINTS" && styles.segmentTextActive,
+                    ]}
+                  >
+                    Complaints{driverComplaints.filter((c) => c.status !== "RESOLVED").length > 0
+                      ? ` (${driverComplaints.filter((c) => c.status !== "RESOLVED").length})`
+                      : ""}
+                  </Text>
+                </TouchableOpacity>
               </View>
 
-              {filteredDeliveries.length ? (
+              {activeTab === "COMPLAINTS" ? (
+                complaintsLoading ? (
+                  <View style={styles.emptyBox}>
+                    <ActivityIndicator color={DS.primary} />
+                  </View>
+                ) : driverComplaints.length ? (
+                  driverComplaints.map((c) => (
+                    <View
+                      key={`complaint-${c.id}`}
+                      style={{
+                        backgroundColor: DS.white,
+                        borderWidth: 1,
+                        borderColor: DS.border,
+                        borderRadius: 12,
+                        padding: 14,
+                        marginBottom: 10,
+                      }}
+                    >
+                      <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+                        <Text style={{ fontWeight: "700", fontSize: 15, color: DS.textPrimary }}>
+                          {c.customerName}
+                        </Text>
+                        <Text
+                          style={{
+                            fontSize: 11,
+                            fontWeight: "700",
+                            paddingHorizontal: 8,
+                            paddingVertical: 3,
+                            borderRadius: 10,
+                            backgroundColor:
+                              c.status === "RESOLVED"
+                                ? "#DCFCE7"
+                                : c.status === "IN_PROGRESS"
+                                  ? "#DBEAFE"
+                                  : "#FEF3C7",
+                            color:
+                              c.status === "RESOLVED"
+                                ? "#166534"
+                                : c.status === "IN_PROGRESS"
+                                  ? "#1E40AF"
+                                  : "#92400E",
+                          }}
+                        >
+                          {c.status}
+                        </Text>
+                      </View>
+                      <Text style={{ fontSize: 12, color: DS.textSecondary, marginTop: 4 }}>
+                        Consumer #: {c.consumerNumber || "-"} · {c.phone || "-"}
+                      </Text>
+                      <Text style={{ fontSize: 13, fontWeight: "600", color: DS.red, marginTop: 4 }}>
+                        {c.issueType}{c.priority ? ` · ${c.priority}` : ""}
+                      </Text>
+                      {c.description ? (
+                        <Text style={{ fontSize: 12, color: DS.textSecondary, marginTop: 2 }}>
+                          {c.description}
+                        </Text>
+                      ) : null}
+                      {c.address ? (
+                        <Text style={{ fontSize: 12, color: DS.textSecondary, marginTop: 2 }}>
+                          📍 {c.address}
+                        </Text>
+                      ) : null}
+                      {c.status === "OPEN" ? (
+                        <TouchableOpacity
+                          style={{
+                            marginTop: 10,
+                            backgroundColor: DS.primary,
+                            paddingVertical: 10,
+                            borderRadius: 8,
+                            alignItems: "center",
+                          }}
+                          disabled={acceptingComplaintId === c.id}
+                          onPress={() => handleAcceptComplaint(c)}
+                        >
+                          <Text style={{ color: DS.white, fontWeight: "700", fontSize: 13 }}>
+                            {acceptingComplaintId === c.id ? "Accepting..." : "Accept Complaint"}
+                          </Text>
+                        </TouchableOpacity>
+                      ) : c.status === "IN_PROGRESS" ? (
+                        <TouchableOpacity
+                          style={{
+                            marginTop: 10,
+                            backgroundColor: "#15803D",
+                            paddingVertical: 10,
+                            borderRadius: 8,
+                            alignItems: "center",
+                          }}
+                          onPress={() => handleStartComplaintSupply(c)}
+                        >
+                          <Text style={{ color: DS.white, fontWeight: "700", fontSize: 13 }}>
+                            Supply Replacement (₹0)
+                          </Text>
+                        </TouchableOpacity>
+                      ) : null}
+                    </View>
+                  ))
+                ) : (
+                  <View style={styles.emptyBox}>
+                    <Text style={styles.infoText}>No complaints assigned</Text>
+                  </View>
+                )
+              ) : filteredDeliveries.length ? (
                 filteredDeliveries.map((item) => (
                   <TouchableOpacity
                     activeOpacity={0.85}
@@ -1941,7 +2137,11 @@ export default function DeliveriesScreen() {
         saleQty={saleQty}
         otp={otp}
         loading={createSaleLoading}
-        onClose={() => setCreateSaleVisible(false)}
+        isComplaintReplacement={Boolean(activeComplaint)}
+        onClose={() => {
+          setCreateSaleVisible(false);
+          setActiveComplaint(null);
+        }}
         onPaymentMethodChange={setSalePaymentMethod}
         onAmountChange={setSaleAmount}
         onTransportationChargeChange={setTransportationCharge}
@@ -2805,6 +3005,7 @@ function ConfirmNewSaleModal({
   saleQty,
   otp,
   loading,
+  isComplaintReplacement = false,
   onClose,
   onPaymentMethodChange,
   onAmountChange,
@@ -2827,6 +3028,7 @@ function ConfirmNewSaleModal({
   saleQty: number;
   otp: string;
   loading: boolean;
+  isComplaintReplacement?: boolean;
   onClose: () => void;
   onPaymentMethodChange: (value: "CASH" | "UPI" | "ONLINE" | "CREDIT") => void;
   onAmountChange: (value: string) => void;
@@ -2839,16 +3041,17 @@ function ConfirmNewSaleModal({
   onSubmit: () => void;
   onSkip: () => void;
 }) {
-  const orderedQty = batch?.productType === "COMMERCIAL" ? saleQty : 1;
   const isDomesticBatch = batch?.productType !== "COMMERCIAL";
   const isNewCustomer =
     customer?.canReturnCylinder === false || customer?.customerType === "NEW";
-  const baseAmount = paymentMethod === "ONLINE"
+  const canAdjustQty = batch?.productType === "COMMERCIAL" || isNewCustomer;
+  const orderedQty = canAdjustQty ? saleQty : 1;
+  const baseAmount = isComplaintReplacement || paymentMethod === "ONLINE"
     ? 0
     : Number(amount) > 0
       ? Number(amount)
       : Number(batch?.productPrice || 0) * orderedQty;
-  const chargeAmount = Number(transportationCharge) || 0;
+  const chargeAmount = isComplaintReplacement ? 0 : Number(transportationCharge) || 0;
   const transportationTaxRate = batch?.productType === "COMMERCIAL" ? 0.18 : 0.05;
   const transportationChargeTax = Math.round(chargeAmount * transportationTaxRate * 100) / 100;
   const totalAmount = baseAmount + chargeAmount + transportationChargeTax;
@@ -3037,9 +3240,19 @@ function ConfirmNewSaleModal({
                 <Text style={styles.saleTotalValue}>{totalAmount.toFixed(2)}</Text>
               </View>
 
-              {batch?.productType === "COMMERCIAL" && (
+              {isComplaintReplacement && (
+                <View style={{ backgroundColor: "#DCFCE7", borderColor: "#86EFAC", borderWidth: 1, borderRadius: 10, padding: 10, marginBottom: 10 }}>
+                  <Text style={{ fontSize: 12, fontWeight: "700", color: "#166534" }}>
+                    Complaint Replacement Supply — ₹0 Zero Value
+                  </Text>
+                </View>
+              )}
+
+              {canAdjustQty && batch && (
                 <>
-                  <Text style={styles.inputLabel}>Quantity (Commercial)</Text>
+                  <Text style={styles.inputLabel}>
+                    {batch.productType === "COMMERCIAL" ? "Quantity (Commercial)" : "Quantity (New Domestic Customer)"}
+                  </Text>
                   <View style={styles.emptyCounterRow}>
                     <TouchableOpacity
                       style={styles.emptyCounterButton}

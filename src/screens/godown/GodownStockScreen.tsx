@@ -13,10 +13,12 @@ import {
 
 import AppHeader from '../../components/common/AppHeader';
 import ScreenContainer from '../../components/common/ScreenContainer';
+import DefectiveDetailsModal from '../../components/godown/DefectiveDetailsModal';
 import { DS, TYPO, EYEBROW, RADIUS, PALETTE, WEIGHT } from '../../constants/designSystem';
 import { useDateRange } from '../../context/DateRangeContext';
 import {
   cancelDefectiveLoad,
+  DefectiveDetailsPayload,
   getDefectiveLoads,
   getStockInLoads,
   getStockOutLoads,
@@ -42,6 +44,7 @@ export default function GodownStockScreen() {
   const [defectiveBalanceItems, setDefectiveBalanceItems] = useState<any[]>([]);
   const [defectiveLoading, setDefectiveLoading] = useState(false);
   const [busyDefectiveId, setBusyDefectiveId] = useState<string | number | null>(null);
+  const [acceptingDefectiveRef, setAcceptingDefectiveRef] = useState<string | number | null>(null);
   const [defectiveSummary, setDefectiveSummary] = useState({
     depot: 0,
     godown: 0,
@@ -120,11 +123,13 @@ export default function GodownStockScreen() {
 
   const handleReviewDefective = async (
     referenceId: string | number,
-    action: 'APPROVE' | 'REJECT'
+    action: 'APPROVE' | 'REJECT',
+    details?: DefectiveDetailsPayload
   ) => {
     try {
       setBusyDefectiveId(referenceId);
-      await reviewDefectiveLoad(referenceId, action);
+      await reviewDefectiveLoad(referenceId, action, details);
+      setAcceptingDefectiveRef(null);
       await fetchDefectiveLoads();
     } catch (error: any) {
       Alert.alert(
@@ -581,10 +586,10 @@ export default function GodownStockScreen() {
                             <TouchableOpacity
                               style={[styles.defApproveBtn, isBusy && styles.defBtnDisabled]}
                               disabled={isBusy}
-                              onPress={() => handleReviewDefective(refId, 'APPROVE')}
+                              onPress={() => setAcceptingDefectiveRef(refId)}
                             >
                               <Text style={styles.defApproveText}>
-                                {isBusy ? 'Saving...' : 'Approve Defective'}
+                                {isBusy ? 'Saving...' : 'Accept Defective'}
                               </Text>
                             </TouchableOpacity>
                           </>
@@ -626,6 +631,17 @@ export default function GodownStockScreen() {
           )}
         </View>
       )}
+
+      <DefectiveDetailsModal
+        visible={acceptingDefectiveRef !== null}
+        submitting={acceptingDefectiveRef !== null && busyDefectiveId === acceptingDefectiveRef}
+        onClose={() => setAcceptingDefectiveRef(null)}
+        onConfirm={(details) => {
+          if (acceptingDefectiveRef !== null) {
+            return handleReviewDefective(acceptingDefectiveRef, 'APPROVE', details);
+          }
+        }}
+      />
     </ScreenContainer>
   );
 }

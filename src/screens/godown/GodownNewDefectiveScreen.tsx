@@ -16,8 +16,11 @@ import AppHeader from '../../components/common/AppHeader';
 import ScreenContainer from '../../components/common/ScreenContainer';
 import { DS, TYPO, EYEBROW, RADIUS, WEIGHT } from '../../constants/designSystem';
 import {
+  createDamageType,
   createDefectiveLoad,
+  DamageTypeItem,
   getCylinderProducts,
+  getDamageTypes,
   getDefectiveLoads,
   getDriverLists,
   updateDefectiveLoad,
@@ -45,6 +48,12 @@ export default function GodownNewDefectiveScreen() {
 
   const [bayLocation, setBayLocation] = useState('');
   const [notes, setNotes] = useState('');
+  const [damageTypes, setDamageTypes] = useState<DamageTypeItem[]>([]);
+  const [selectedDamageType, setSelectedDamageType] = useState('');
+  const [newDamageType, setNewDamageType] = useState('');
+  const [addingDamageType, setAddingDamageType] = useState(false);
+  const [serialNumber, setSerialNumber] = useState('');
+  const [netWeight, setNetWeight] = useState('');
   const [quantities, setQuantities] = useState<Record<string, string>>({});
 
   const [loading, setLoading] = useState(true);
@@ -59,13 +68,18 @@ export default function GodownNewDefectiveScreen() {
         setLoading(true);
       }
 
-      const [productData, driverData] = await Promise.all([
+      const [productData, driverData, damageTypeList] = await Promise.all([
         getCylinderProducts(),
         getDriverLists(),
+        getDamageTypes().catch(() => []),
       ]);
 
       setProducts(productData || { domestic: [], commercial: [] });
       setDrivers(driverData || []);
+      setDamageTypes(damageTypeList || []);
+      if (damageTypeList?.length && !selectedDamageType) {
+        setSelectedDamageType(damageTypeList[0].name);
+      }
 
       if (!isRefresh && driverData?.length) {
         setSelectedDriver(driverData[0]);
@@ -149,6 +163,9 @@ export default function GodownNewDefectiveScreen() {
           reference_id: Date.now(),
           bay_location: bayLocation,
           notes,
+          damage_type: selectedDamageType.trim() || null,
+          serial_number: serialNumber.trim() || null,
+          net_weight: netWeight.trim() ? Number(netWeight.trim()) : null,
           items,
         });
       }
@@ -325,6 +342,91 @@ export default function GodownNewDefectiveScreen() {
               </>
             )}
 
+
+            <Text style={styles.label}>TYPE OF DAMAGE / LEAKAGE</Text>
+            <View style={styles.driverWrap}>
+              {damageTypes.map((dt) => (
+                <TouchableOpacity
+                  key={`${dt.id}-${dt.name}`}
+                  style={[
+                    styles.driverPill,
+                    selectedDamageType === dt.name && styles.driverPillActive,
+                  ]}
+                  onPress={() => setSelectedDamageType(dt.name)}
+                >
+                  <Text
+                    style={[
+                      styles.driverText,
+                      selectedDamageType === dt.name && styles.driverTextActive,
+                    ]}
+                  >
+                    {dt.name}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+            <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
+              <TextInput
+                style={[styles.input, { flex: 1 }]}
+                placeholder="Add new damage/leakage type"
+                placeholderTextColor={DS.textTertiary}
+                value={newDamageType}
+                onChangeText={setNewDamageType}
+              />
+              <TouchableOpacity
+                style={[styles.driverPill, styles.driverPillActive, { justifyContent: 'center' }]}
+                disabled={!newDamageType.trim() || addingDamageType}
+                onPress={async () => {
+                  try {
+                    setAddingDamageType(true);
+                    const created = await createDamageType(newDamageType.trim());
+                    const name = created?.name || newDamageType.trim();
+                    setDamageTypes((prev) =>
+                      prev.some((x) => x.name.toLowerCase() === name.toLowerCase())
+                        ? prev
+                        : [...prev, { id: created?.id || Date.now(), name }]
+                    );
+                    setSelectedDamageType(name);
+                    setNewDamageType('');
+                  } catch (err: any) {
+                    Alert.alert('Error', err?.response?.data?.message || 'Could not add damage type.');
+                  } finally {
+                    setAddingDamageType(false);
+                  }
+                }}
+              >
+                <Text style={styles.driverTextActive}>{addingDamageType ? '...' : '+ Add'}</Text>
+              </TouchableOpacity>
+            </View>
+
+            <Text style={styles.label}>SERIAL NUMBER</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="Enter cylinder serial number"
+              placeholderTextColor={DS.textTertiary}
+              value={serialNumber}
+              onChangeText={setSerialNumber}
+            />
+
+            <Text style={styles.label}>NET WEIGHT (KG)</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="e.g. 13.8"
+              placeholderTextColor={DS.textTertiary}
+              keyboardType="decimal-pad"
+              value={netWeight}
+              onChangeText={setNetWeight}
+            />
+
+            <Text style={styles.label}>NOTES</Text>
+            <TextInput
+              style={styles.notesInput}
+              placeholder="Remarks or observations..."
+              placeholderTextColor={DS.textTertiary}
+              value={notes}
+              onChangeText={setNotes}
+              multiline
+            />
 
             <TouchableOpacity
               style={[styles.nextButton, submitting && styles.disabledButton]}

@@ -256,6 +256,34 @@ export default function GodownHomeScreen() {
               ))}
             </View>
 
+            <Text style={styles.sectionTitle}>Safety &amp; Quality Registers</Text>
+            <View style={{ flexDirection: 'row', gap: 10, marginBottom: 18 }}>
+              <TouchableOpacity
+                activeOpacity={0.8}
+                style={[styles.card, { flex: 1, width: undefined, marginBottom: 0 }]}
+                onPress={() => router.push('/pdc-register' as any)}
+              >
+                <View style={[styles.iconBox, { backgroundColor: DS.blueSoft }]}>
+                  <Ionicons name="shield-checkmark-outline" size={20} color={DS.primary} />
+                </View>
+                <View style={styles.cardTextBox}>
+                  <Text style={styles.cardTitle}>PDC Register</Text>
+                </View>
+              </TouchableOpacity>
+              <TouchableOpacity
+                activeOpacity={0.8}
+                style={[styles.card, { flex: 1, width: undefined, marginBottom: 0 }]}
+                onPress={() => router.push('/sqc-register' as any)}
+              >
+                <View style={[styles.iconBox, { backgroundColor: DS.greenSoft }]}>
+                  <Ionicons name="clipboard-outline" size={20} color={DS.green} />
+                </View>
+                <View style={styles.cardTextBox}>
+                  <Text style={styles.cardTitle}>SQC Register</Text>
+                </View>
+              </TouchableOpacity>
+            </View>
+
             <Text style={styles.sectionTitle}>Recent Activity</Text>
 
             {recentActivities.length === 0 ? (

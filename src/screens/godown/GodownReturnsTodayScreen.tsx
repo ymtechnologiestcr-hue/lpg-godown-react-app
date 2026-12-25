@@ -11,6 +11,7 @@ import {
 
 import AppHeader from "../../components/common/AppHeader";
 import ScreenContainer from "../../components/common/ScreenContainer";
+import DefectiveDetailsModal from "../../components/godown/DefectiveDetailsModal";
 import {
   DS,
   EYEBROW,
@@ -22,6 +23,7 @@ import { useDateRange } from "../../context/DateRangeContext";
 import {
   approveReturnByCondition,
   approveTransferEmptyReturn,
+  DefectiveDetailsPayload,
   getReturnsToday,
   getTransferEmptyReturns,
 } from "../../services/godownService";
@@ -37,6 +39,7 @@ export default function GodownReturnsTodayScreen() {
   const [approvingTransferId, setApprovingTransferId] = useState<number | null>(
     null,
   );
+  const [acceptingDefectiveDriverId, setAcceptingDefectiveDriverId] = useState<number | null>(null);
 
   const fetchReturns = useCallback(async (isRefresh = false) => {
     try {
@@ -88,6 +91,7 @@ export default function GodownReturnsTodayScreen() {
   const handleApprove = async (
     driverId: number,
     condition: "empty" | "normal" | "defective",
+    details?: DefectiveDetailsPayload,
   ) => {
     try {
       setApprovingKey(`${driverId}-${condition}`);
@@ -95,8 +99,10 @@ export default function GodownReturnsTodayScreen() {
       await approveReturnByCondition({
         driver_id: driverId,
         condition,
+        ...(details || {}),
       });
 
+      setAcceptingDefectiveDriverId(null);
       await fetchReturns();
       setOpenKey(null);
     } catch (error) {
@@ -245,7 +251,7 @@ export default function GodownReturnsTodayScreen() {
                         : `${driver.driver_id}-defective`,
                     )
                   }
-                  onApprove={() => handleApprove(driver.driver_id, "defective")}
+                  onApprove={() => setAcceptingDefectiveDriverId(driver.driver_id)}
                 />
               </View>
             ))}
@@ -296,6 +302,17 @@ export default function GodownReturnsTodayScreen() {
           )}
         </View>
       )}
+
+      <DefectiveDetailsModal
+        visible={acceptingDefectiveDriverId !== null}
+        submitting={acceptingDefectiveDriverId !== null && approvingKey === `${acceptingDefectiveDriverId}-defective`}
+        onClose={() => setAcceptingDefectiveDriverId(null)}
+        onConfirm={(details) => {
+          if (acceptingDefectiveDriverId !== null) {
+            return handleApprove(acceptingDefectiveDriverId, "defective", details);
+          }
+        }}
+      />
     </ScreenContainer>
   );
 }
