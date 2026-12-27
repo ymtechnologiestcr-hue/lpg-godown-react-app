@@ -170,6 +170,9 @@ export default function GodownEmptyDispatchesScreen() {
                   <Metric label="COMMERCIAL" value={load.commercialQuantity} />
                 </View>
 
+                {load.systemShortage != null && (
+                  <Row label="System shortage" value={String(load.systemShortage)} />
+                )}
                 <Row label="Vehicle" value={load.vehicleNumber} />
                 {load.ervNumber ? <Row label="ERV number" value={load.ervNumber} /> : null}
                 <Row label="Dispatched" value={formatDateTime(load.dispatchedAt)} />

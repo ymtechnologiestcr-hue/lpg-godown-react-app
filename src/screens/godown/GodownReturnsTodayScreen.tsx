@@ -273,6 +273,8 @@ export default function GodownReturnsTodayScreen() {
 
                     <View style={{ flex: 1 }}>
                       <Text style={styles.driverName}>{item.productName}</Text>
+                      <Text style={styles.driverTime}>Consumer: {item.fromCustomer || "Unavailable"}</Text>
+                      <Text style={styles.driverTime}>Consumer No.: {item.consumerNumber || "Unavailable"}</Text>
                       <Text style={styles.driverTime}>
                         Transfer #{item.transferId}
                         {item.toCustomer ? ` · ${item.toCustomer}` : ""}

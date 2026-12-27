@@ -367,6 +367,7 @@ export type PurchaseManagerOption = {
 };
 
 export type EmptyCylinderLoad = {
+  systemShortage?: number | null;
   id: number;
   loadNumber?: number;
   vehicleNumber: string;
@@ -392,6 +393,7 @@ export type EmptyCylinderLoad = {
 };
 
 export type EmptyCylinderLoadItem = {
+  systemShortage?: number | null;
   productId: number;
   name: string;
   category: string;

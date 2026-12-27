@@ -123,8 +123,7 @@ export default function PurchaseEndEmptyTripScreen() {
     try {
       setSubmitting(true);
 
-      // ONE API CALL DOES IT ALL!
-      await submitPurchaseTrip({
+      const result = await submitPurchaseTrip({
         tripId: numericTripId,
         emptyLoadId: numericLoadId,
         endOdometerReading: parsedReading,
@@ -135,7 +134,11 @@ export default function PurchaseEndEmptyTripScreen() {
       DeviceEventEmitter.emit("PURCHASE_FLOW_UPDATED");
       setCompleted(true);
 
-      showToast("Empty cylinder trip and load completed successfully", "success");
+      if (result?.systemShortage > 0) {
+        Alert.alert("Trip completed", `System shortage recorded: ${result.systemShortage} cylinder(s). See the return load for details.`);
+      } else {
+        showToast("Empty cylinder trip and load completed successfully", "success");
+      }
       router.replace("/purchase-home" as any);
     } catch (error) {
       const message =

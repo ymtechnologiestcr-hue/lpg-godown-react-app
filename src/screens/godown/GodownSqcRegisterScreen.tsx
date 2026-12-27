@@ -1,126 +1,75 @@
-import { Ionicons } from '@expo/vector-icons';
-import { router, useFocusEffect } from 'expo-router';
+import { useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
-import {
-  ActivityIndicator,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from 'react-native';
-
+import { ActivityIndicator, Text, View } from 'react-native';
 import AppHeader from '../../components/common/AppHeader';
 import ScreenContainer from '../../components/common/ScreenContainer';
-import { DS, RADIUS, TYPO, WEIGHT } from '../../constants/designSystem';
+import { groupEntries, InspectionTable, RegisterTitle, sheet, sqcColumns } from '../../components/godown/InspectionRegister';
+import { useDateRange } from '../../context/DateRangeContext';
 import { getSqcRegister } from '../../services/godownService';
 
+type Sample = {
+  loadId: number | null; checkDate: string; truckNumber: string; invoiceNumber: string;
+  driverName: string; invoiceDate: string; totalQuantity: number; drawnBy: string; productName: string;
+};
+
 export default function GodownSqcRegisterScreen() {
-  const [entries, setEntries] = useState<any[]>([]);
+  const { range } = useDateRange();
+  const [entries, setEntries] = useState<Sample[]>([]);
   const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-
-  const loadData = useCallback(async (isRefresh = false) => {
+  const [error, setError] = useState(false);
+  const load = useCallback(async () => {
+    setLoading(true);
     try {
-      if (isRefresh) setRefreshing(true);
-      else setLoading(true);
-      const list = await getSqcRegister();
-      setEntries(list);
-    } catch (err) {
-      console.log('SQC register error:', err);
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, []);
+      setEntries(await getSqcRegister(range));
+      setError(false);
+    } catch {
+      setError(true);
+    } finally { setLoading(false); }
+  }, [range]);
+  useFocusEffect(useCallback(() => { void load(); }, [load]));
 
-  useFocusEffect(
-    useCallback(() => {
-      void loadData();
-    }, [loadData])
-  );
-
+  const groups = groupEntries(entries, r => JSON.stringify([
+    r.checkDate, r.loadId, r.invoiceNumber, r.truckNumber, r.driverName, r.invoiceDate, r.totalQuantity, r.drawnBy,
+  ]));
   return (
-    <ScreenContainer refreshing={refreshing} onRefresh={() => void loadData(true)}>
+    <ScreenContainer refreshing={loading} onRefresh={load}>
       <AppHeader />
-      <View style={styles.content}>
-        <View style={styles.headerRow}>
-          <TouchableOpacity onPress={() => router.back()}>
-            <Ionicons name="arrow-back" size={23} color={DS.textPrimary} />
-          </TouchableOpacity>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.title}>SQC Register</Text>
-            <Text style={styles.subtitle}>
-              Statistical Quality Check records from approved purchase loads
-            </Text>
+      <View style={sheet.page}>
+        <RegisterTitle title="SQC REGISTER" />
+        <Text style={sheet.hint}>Statistical Quality Check · Weights in kg · (+) / (–) shows gross minus tare.</Text>
+        {loading ? <ActivityIndicator /> : error ? (
+          <Text style={sheet.error}>Could not load the register. Pull down to retry.</Text>
+        ) : !entries.length ? (
+          <View style={sheet.card}>
+            <Text style={sheet.label}>No inspections in the selected period</Text>
+            <Text style={sheet.hint}>Use “Add SQC inspection” when approving a purchase load to record samples.</Text>
           </View>
-        </View>
-
-        {loading ? (
-          <ActivityIndicator color={DS.primary} style={{ marginTop: 40 }} />
-        ) : entries.length === 0 ? (
-          <View style={styles.emptyBox}>
-            <Ionicons name="clipboard-outline" size={32} color={DS.textTertiary} />
-            <Text style={styles.emptyText}>No SQC inspection entries yet.</Text>
-            <Text style={styles.emptySub}>
-              Record SQC checks while approving incoming purchase loads.
-            </Text>
-          </View>
-        ) : (
-          entries.map((row) => (
-            <View key={row.id} style={styles.card}>
-              <View style={styles.topRow}>
-                <Text style={styles.cardTitle}>
-                  Invoice: {row.invoiceNumber || row.invoiceNo || '-'} {(row.truckNumber || row.truckNo) ? `· ${row.truckNumber || row.truckNo}` : ''}
-                </Text>
-                <Text style={styles.date}>{row.checkDate}</Text>
+        ) : groups.map(([key, rows]) => {
+          const head = rows[0];
+          const columns = [...sqcColumns];
+          const mixed = rows.some(r => r.productName !== head.productName);
+          if (mixed) columns.splice(2, 0, { field: 'productName', heading: 'Category', width: 112 });
+          return (
+            <View key={key} style={sheet.card}>
+              <Text style={sheet.label}>Invoice No. {head.invoiceNumber}</Text>
+              <View style={sheet.line}>
+                {[
+                  ['Date of Checking', head.checkDate], ['Invoice Date', head.invoiceDate],
+                  ['Truck No.', head.truckNumber], ['Driver Name', head.driverName],
+                  ['No of Cyls.', head.totalQuantity ?? '—'], ['Samples', rows.length],
+                  ['Category', mixed ? 'Mixed' : head.productName], ['Drawn by', head.drawnBy],
+                ].map(([label, value]) => (
+                  <View key={label} style={{ flexBasis: 126, flexGrow: 1 }}>
+                    <Text style={sheet.hint}>{label}</Text>
+                    <Text style={sheet.label}>{value}</Text>
+                  </View>
+                ))}
               </View>
-              <Text style={styles.meta}>
-                Qty: {row.totalQuantity ?? row.quantity ?? '-'} · Drawn by: {row.drawnBy || '-'} · Inv Date: {row.invoiceDate || '-'}
-              </Text>
-              <Text style={styles.meta}>
-                Serial: {row.serialNumber || '-'} · Test Date: {row.testDate || '-'}
-              </Text>
-              <Text style={styles.weightRow}>
-                Gross: {row.grossWeight ?? '-'} kg · Tare: {row.tareWeight ?? '-'} kg · Net: {row.netWeight ?? '-'} kg
-              </Text>
-              <View style={styles.badgeWrap}>
-                <Badge label={`Seal: ${row.presenceOfSeal || 'YES'}`} ok={row.presenceOfSeal !== 'NO'} />
-                <Badge label={`Bung: ${row.bungLeak || 'NO'}`} ok={row.bungLeak !== 'YES'} />
-                <Badge label={`Body: ${row.bodyLeak || 'NO'}`} ok={row.bodyLeak !== 'YES'} />
-              </View>
-              {row.remarks ? <Text style={styles.remarks}>{row.remarks}</Text> : null}
+              <InspectionTable columns={columns} rows={rows} />
             </View>
-          ))
-        )}
+          );
+        })}
       </View>
     </ScreenContainer>
   );
 }
-
-function Badge({ label, ok }: { label: string; ok: boolean }) {
-  return (
-    <View style={[styles.badge, { backgroundColor: ok ? DS.greenSoft : DS.redSoft }]}>
-      <Text style={[styles.badgeText, { color: ok ? DS.green : DS.red }]}>{label}</Text>
-    </View>
-  );
-}
-
-const styles = StyleSheet.create({
-  content: { padding: 16, paddingBottom: 100 },
-  headerRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 14 },
-  title: { ...TYPO.h5, color: DS.textPrimary },
-  subtitle: { ...TYPO.c1, color: DS.textSecondary },
-  emptyBox: { padding: 30, alignItems: 'center', gap: 6, backgroundColor: DS.white, borderRadius: RADIUS.lg, borderWidth: 1, borderColor: DS.border },
-  emptyText: { ...TYPO.s2, color: DS.textPrimary },
-  emptySub: { ...TYPO.c1, color: DS.textSecondary, textAlign: 'center' },
-  card: { backgroundColor: DS.white, borderWidth: 1, borderColor: DS.border, borderRadius: RADIUS.lg, padding: 14, marginBottom: 10 },
-  topRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  cardTitle: { ...TYPO.s2, color: DS.textPrimary, flex: 1 },
-  date: { ...TYPO.c1, color: DS.textSecondary },
-  meta: { ...TYPO.c1, color: DS.textSecondary, marginTop: 4 },
-  weightRow: { ...TYPO.c2, fontWeight: WEIGHT.semibold, color: DS.primary, marginTop: 6 },
-  badgeWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8 },
-  badge: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: RADIUS.sm },
-  badgeText: { ...TYPO.c2, fontWeight: WEIGHT.semibold },
-  remarks: { ...TYPO.c1, color: DS.textSecondary, marginTop: 8, fontStyle: 'italic' },
-});

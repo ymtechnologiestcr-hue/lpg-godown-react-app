@@ -119,9 +119,9 @@ export default function GodownHomeScreen() {
       bg: DS.redSoft,
     },
     {
-      title: 'Cashier Sale\nStock',
-      value: dashboardData?.cashierSaleStock ?? 27,
-      type: 'cashier-sale',
+      title: 'Godown Manager Expense',
+      value: null,
+      type: 'godown-expenses',
       icon: 'cash-outline',
       color: DS.green,
       bg: DS.greenSoft,
@@ -147,8 +147,8 @@ export default function GodownHomeScreen() {
       return;
     }
 
-    if (type === 'cashier-sale') {
-      router.push('/cashier-sale' as any);
+    if (type === 'godown-expenses') {
+      router.push('/godown-expenses' as any);
       return;
     }
 
@@ -238,7 +238,7 @@ export default function GodownHomeScreen() {
                   </View>
 
                   <View style={styles.cardTextBox}>
-                    <Text style={styles.cardValue}>{card.value}</Text>
+                    {card.value != null && <Text style={styles.cardValue}>{card.value}</Text>}
                     <Text style={styles.cardTitle}>{card.title}</Text>
                   </View>
 

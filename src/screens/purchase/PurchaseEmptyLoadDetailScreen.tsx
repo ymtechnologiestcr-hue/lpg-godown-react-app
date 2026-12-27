@@ -166,10 +166,13 @@ export default function PurchaseEmptyLoadDetailScreen() {
         uploadedUrl = resolveMediaUrl(invoiceUri);
       }
 
-      await completeEmptyCylinderLoad(id, uploadedUrl);
+      const result = await completeEmptyCylinderLoad(id, uploadedUrl);
       notifyUpdated();
       await fetchDetail(true);
-      Alert.alert('Success', 'Delivery confirmed and load completed');
+      const shortage = Number(result.systemShortage || 0);
+      Alert.alert('Success', shortage > 0
+        ? `Delivery confirmed. System shortage recorded: ${shortage}.`
+        : 'Delivery confirmed and load completed');
     } catch (error) {
       const message =
         isAxiosError(error) && error.response?.data?.message
@@ -237,6 +240,9 @@ export default function PurchaseEmptyLoadDetailScreen() {
           {load.ervNumber ? (
             <SummaryRow label="ERV number" value={load.ervNumber} />
           ) : null}
+          {load.systemShortage != null && (
+            <SummaryRow label="System shortage" value={String(load.systemShortage)} />
+          )}
           <SummaryRow label="Total empties" value={String(load.totalQuantity)} />
           <SummaryRow
             label="Total defectives"
@@ -418,7 +424,7 @@ function CategorySection({
       {items.length ? (
         items.map((item) => (
           <View key={item.productId} style={styles.itemRow}>
-            <Text style={styles.itemName}>{item.name}</Text>
+            <Text style={styles.itemName}>{item.name}{item.systemShortage ? ` · Shortage ${item.systemShortage}` : ''}</Text>
             <Text style={styles.itemQty}>{item.quantity}</Text>
           </View>
         ))

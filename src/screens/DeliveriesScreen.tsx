@@ -231,6 +231,7 @@ export default function DeliveriesScreen() {
     "CASH" | "UPI" | "ONLINE" | "CREDIT"
   >("CASH");
   const [saleAmount, setSaleAmount] = useState("950");
+  const [transportCash, setTransportCash] = useState(false);
   const [transportationCharge, setTransportationCharge] = useState("");
   const [emptyCylinderQty, setEmptyCylinderQty] = useState(1);
   const [saleQty, setSaleQty] = useState(1);
@@ -555,6 +556,7 @@ export default function DeliveriesScreen() {
   const resetCreateSaleForm = (isNewCustomer = false) => {
     setSalePaymentMethod("CASH");
     setSaleAmount("950");
+    setTransportCash(false);
     setTransportationCharge("");
     setEmptyCylinderQty(isNewCustomer ? 0 : 1);
     setSaleQty(1);
@@ -978,6 +980,7 @@ export default function DeliveriesScreen() {
     setSelectedBatch(batch);
     setSaleQty(1);
     setSaleAmount(activeComplaint ? "0" : String(batch.productPrice || 0));
+    setTransportCash(false);
     setTransportationCharge("");
     setEmptyCylinderQty(isNewCustomer ? 0 : 1);
     setPendingCreateSaleOpen(true);
@@ -1214,11 +1217,6 @@ export default function DeliveriesScreen() {
       setSaleAmount("0");
       return;
     }
-    if (salePaymentMethod === "ONLINE") {
-      setSaleAmount("0");
-      return;
-    }
-
     const isNewCust =
       foundCustomer?.canReturnCylinder === false ||
       foundCustomer?.customerType === "NEW";
@@ -1286,7 +1284,7 @@ export default function DeliveriesScreen() {
 
       const isComplaintSupply = Boolean(activeComplaint);
       const unitPrice = Number(selectedBatch.productPrice || 0);
-      const baseAmount = isComplaintSupply || salePaymentMethod === "ONLINE"
+      const baseAmount = isComplaintSupply
         ? 0
         : unitPrice > 0
           ? unitPrice * orderedQty
@@ -1316,6 +1314,7 @@ export default function DeliveriesScreen() {
         payment_method: salePaymentMethod,
         amount: baseAmount,
         transportation_charge: transportationChargeAmount,
+        transportation_cash: transportCash && salePaymentMethod === "ONLINE" && transportationChargeAmount > 0,
 
         empty_cylinder_collected: effectiveEmptyQty > 0,
         delivered_qty: orderedQty,
@@ -1506,7 +1505,7 @@ export default function DeliveriesScreen() {
             ? 0
             : Number(emptyCylinderQty || 0);
           const unitPrice = Number(selectedBatch.productPrice || 0);
-          const baseAmount = activeComplaint || salePaymentMethod === "ONLINE"
+          const baseAmount = activeComplaint
             ? 0
             : unitPrice > 0
               ? unitPrice * orderedQty
@@ -1540,6 +1539,7 @@ export default function DeliveriesScreen() {
               payment_method: salePaymentMethod,
               amount: baseAmount,
               transportation_charge: transportationChargeAmount,
+              transportation_cash: transportCash && salePaymentMethod === "ONLINE" && transportationChargeAmount > 0,
               empty_cylinder_collected: fallbackEmptyQty > 0,
               delivered_qty: orderedQty,
               empty_cylinder_qty: fallbackEmptyQty,
@@ -2133,6 +2133,8 @@ export default function DeliveriesScreen() {
         paymentMethod={salePaymentMethod}
         amount={saleAmount}
         transportationCharge={transportationCharge}
+        transportCash={transportCash}
+        onTransportCashChange={setTransportCash}
         emptyCylinderQty={emptyCylinderQty}
         saleQty={saleQty}
         otp={otp}
@@ -2142,7 +2144,10 @@ export default function DeliveriesScreen() {
           setCreateSaleVisible(false);
           setActiveComplaint(null);
         }}
-        onPaymentMethodChange={setSalePaymentMethod}
+        onPaymentMethodChange={method => {
+          if (method !== "ONLINE") setTransportCash(false);
+          setSalePaymentMethod(method);
+        }}
         onAmountChange={setSaleAmount}
         onTransportationChargeChange={setTransportationCharge}
         onEmptyMinus={() =>
@@ -3001,6 +3006,8 @@ function ConfirmNewSaleModal({
   paymentMethod,
   amount,
   transportationCharge,
+  transportCash,
+  onTransportCashChange,
   emptyCylinderQty,
   saleQty,
   otp,
@@ -3024,6 +3031,8 @@ function ConfirmNewSaleModal({
   paymentMethod: "CASH" | "UPI" | "ONLINE" | "CREDIT";
   amount: string;
   transportationCharge: string;
+  transportCash: boolean;
+  onTransportCashChange: (value: boolean) => void;
   emptyCylinderQty: number;
   saleQty: number;
   otp: string;
@@ -3046,7 +3055,7 @@ function ConfirmNewSaleModal({
     customer?.canReturnCylinder === false || customer?.customerType === "NEW";
   const canAdjustQty = batch?.productType === "COMMERCIAL" || isNewCustomer;
   const orderedQty = canAdjustQty ? saleQty : 1;
-  const baseAmount = isComplaintReplacement || paymentMethod === "ONLINE"
+  const baseAmount = isComplaintReplacement
     ? 0
     : Number(amount) > 0
       ? Number(amount)
@@ -3227,6 +3236,18 @@ function ConfirmNewSaleModal({
                 placeholderTextColor={DS.textTertiary}
                 accessibilityLabel="Optional transportation charge in rupees"
               />
+              {paymentMethod === "ONLINE" && !isComplaintReplacement && (
+                <TouchableOpacity
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: transportCash }}
+                  accessibilityLabel="Cash for transportation including tax"
+                  onPress={() => onTransportCashChange(!transportCash)}
+                  style={{ flexDirection: "row", alignItems: "center", gap: 8, minHeight: 44 }}
+                >
+                  <Ionicons name={transportCash ? "checkbox" : "square-outline"} size={23} color={DS.primary} />
+                  <Text style={{ flex: 1, color: DS.textPrimary }}>Cash for transportation (incl. tax)</Text>
+                </TouchableOpacity>
+              )}
               <View style={styles.saleTaxRow}>
                 <Text style={styles.saleTaxLabel}>
                   Transportation tax ({transportationTaxRate * 100}%)
@@ -3235,6 +3256,12 @@ function ConfirmNewSaleModal({
                   ₹{transportationChargeTax.toFixed(2)}
                 </Text>
               </View>
+              {paymentMethod === "ONLINE" && !isComplaintReplacement && (
+                <View style={styles.saleTaxRow}>
+                  <Text style={styles.saleTaxLabel}>Add to cash collection</Text>
+                  <Text style={styles.saleTaxValue}>₹{(transportCash ? chargeAmount + transportationChargeTax : 0).toFixed(2)}</Text>
+                </View>
+              )}
               <View style={styles.saleTotalRow}>
                 <Text style={styles.saleTotalLabel}>Total Amount (₹)</Text>
                 <Text style={styles.saleTotalValue}>{totalAmount.toFixed(2)}</Text>

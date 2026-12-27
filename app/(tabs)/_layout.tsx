@@ -190,6 +190,7 @@ export default function TabsLayout() {
       <Tabs.Screen name="delivery/[saleId]" options={{ href: null }} />
 
       {/* Godown detail screens */}
+      <Tabs.Screen name="godown-expenses" options={{ href: null }} />
       <Tabs.Screen name="cashier-sale" options={{ href: null }} />
       <Tabs.Screen name="commercial-bookings" options={{ href: null }} />
       <Tabs.Screen name="empty-dispatches" options={{ href: null }} />

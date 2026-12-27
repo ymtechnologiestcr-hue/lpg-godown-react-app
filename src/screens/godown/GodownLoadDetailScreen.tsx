@@ -12,11 +12,11 @@ import {
   Share,
   StyleSheet,
   Text,
-  TextInput,
   TouchableOpacity,
   View,
 } from "react-native";
 
+import { type Inspection, inspectionEntries, SqcInspection } from "../../components/godown/SqcInspection";
 import AppHeader from "../../components/common/AppHeader";
 import ScreenContainer from "../../components/common/ScreenContainer";
 import {
@@ -81,17 +81,8 @@ export default function GodownLoadDetailScreen() {
   const [failedInvoicePreviewUrl, setFailedInvoicePreviewUrl] = useState<
     string | null
   >(null);
-  // Req 9: Optional SQC Inspection details captured during Approve Purchase Load
-  const [sqcOpen, setSqcOpen] = useState(false);
-  const [sqcDrawnBy, setSqcDrawnBy] = useState("");
-  const [sqcSerialNumber, setSqcSerialNumber] = useState("");
-  const [sqcTestDate, setSqcTestDate] = useState("");
-  const [sqcPresenceOfSeal, setSqcPresenceOfSeal] = useState<"YES" | "NO">("YES");
-  const [sqcBungLeak, setSqcBungLeak] = useState<"NO" | "YES">("NO");
-  const [sqcBodyLeak, setSqcBodyLeak] = useState<"NO" | "YES">("NO");
-  const [sqcGrossWeight, setSqcGrossWeight] = useState("");
-  const [sqcTareWeight, setSqcTareWeight] = useState("");
-  const [sqcRemarks, setSqcRemarks] = useState("");
+  const [inspection, setInspection] = useState<Inspection | null>(null);
+  const [inspectionError, setInspectionError] = useState("");
 
   const fetchLoadDetail = useCallback(async (isRefresh = false) => {
     try {
@@ -115,8 +106,9 @@ export default function GodownLoadDetailScreen() {
   }, [fetchLoadDetail]);
 
   useEffect(() => {
-    fetchLoadDetail();
-  }, [fetchLoadDetail]);
+    setInspection(null);
+    setInspectionError("");
+  }, [id]);
 
   useEffect(() => {
     fetchLoadDetail();
@@ -153,47 +145,18 @@ export default function GodownLoadDetailScreen() {
       return;
     }
 
+    let payload;
+    if (inspection) {
+      try {
+        payload = { sqcEntries: inspectionEntries(inspection, loadData) };
+      } catch (error) {
+        setInspectionError(error instanceof Error ? error.message : "Check the SQC inspection.");
+        return;
+      }
+    }
     try {
       setApproving(true);
-      const hasSqcInput = Boolean(
-        sqcSerialNumber.trim() ||
-          sqcDrawnBy.trim() ||
-          sqcGrossWeight.trim() ||
-          sqcTareWeight.trim() ||
-          sqcRemarks.trim()
-      );
-      const grossNum = sqcGrossWeight.trim() ? Number(sqcGrossWeight.trim()) : null;
-      const tareNum = sqcTareWeight.trim() ? Number(sqcTareWeight.trim()) : null;
-      const netNum =
-        grossNum !== null && tareNum !== null && !Number.isNaN(grossNum) && !Number.isNaN(tareNum)
-          ? Math.round((grossNum - tareNum) * 100) / 100
-          : null;
-
-      await approveStockInLoad(
-        id,
-        hasSqcInput
-          ? {
-              sqcEntries: [
-                {
-                  truck_no: loadData?.vehicle && loadData.vehicle !== "N/A" ? loadData.vehicle : null,
-                  invoice_no: loadData?.invoice || null,
-                  invoice_date: loadData?.date ? String(loadData.date).slice(0, 10) : null,
-                  quantity: Number(loadData?.qty || 0),
-                  drawn_by: sqcDrawnBy.trim() || null,
-                  serial_number: sqcSerialNumber.trim() || null,
-                  test_date: sqcTestDate.trim() || null,
-                  presence_of_seal: sqcPresenceOfSeal,
-                  bung_leak: sqcBungLeak,
-                  body_leak: sqcBodyLeak,
-                  gross_weight: grossNum,
-                  tare_weight: tareNum,
-                  net_weight: netNum,
-                  remarks: sqcRemarks.trim() || null,
-                },
-              ],
-            }
-          : undefined
-      );
+      await approveStockInLoad(id, payload);
       DeviceEventEmitter.emit("STOCK_IN_APPROVED", Number(id));
       router.back();
     } catch (error: any) {
@@ -545,115 +508,12 @@ export default function GodownLoadDetailScreen() {
         )}
 
         {canApprove && !isApproved && !isTripActive && (
-          <View style={styles.invoiceCard}>
-            <TouchableOpacity
-              onPress={() => setSqcOpen((prev) => !prev)}
-              style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingVertical: 4 }}
-            >
-              <Text style={[styles.sectionTitleSmall, { marginBottom: 0, marginTop: 0 }]}>
-                SQC INSPECTION (OPTIONAL)
-              </Text>
-              <Ionicons name={sqcOpen ? "chevron-up" : "chevron-down"} size={18} color={DS.textSecondary} />
-            </TouchableOpacity>
-            {sqcOpen && (
-              <View style={{ marginTop: 10, gap: 8 }}>
-                <TextInput
-                  placeholder="Drawn by (Inspector Name)"
-                  placeholderTextColor={DS.textTertiary}
-                  value={sqcDrawnBy}
-                  onChangeText={setSqcDrawnBy}
-                  style={{ borderWidth: 1, borderColor: DS.border, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 8, color: DS.textPrimary }}
-                />
-                <View style={{ flexDirection: "row", gap: 8 }}>
-                  <TextInput
-                    placeholder="Serial Number"
-                    placeholderTextColor={DS.textTertiary}
-                    value={sqcSerialNumber}
-                    onChangeText={setSqcSerialNumber}
-                    style={{ flex: 1, borderWidth: 1, borderColor: DS.border, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 8, color: DS.textPrimary }}
-                  />
-                  <TextInput
-                    placeholder="Test Date (YYYY-MM-DD)"
-                    placeholderTextColor={DS.textTertiary}
-                    value={sqcTestDate}
-                    onChangeText={setSqcTestDate}
-                    style={{ flex: 1, borderWidth: 1, borderColor: DS.border, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 8, color: DS.textPrimary }}
-                  />
-                </View>
-                <View style={{ flexDirection: "row", gap: 8 }}>
-                  <TextInput
-                    placeholder="Gross Wt (kg)"
-                    placeholderTextColor={DS.textTertiary}
-                    keyboardType="decimal-pad"
-                    value={sqcGrossWeight}
-                    onChangeText={setSqcGrossWeight}
-                    style={{ flex: 1, borderWidth: 1, borderColor: DS.border, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 8, color: DS.textPrimary }}
-                  />
-                  <TextInput
-                    placeholder="Tare Wt (kg)"
-                    placeholderTextColor={DS.textTertiary}
-                    keyboardType="decimal-pad"
-                    value={sqcTareWeight}
-                    onChangeText={setSqcTareWeight}
-                    style={{ flex: 1, borderWidth: 1, borderColor: DS.border, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 8, color: DS.textPrimary }}
-                  />
-                </View>
-                {sqcGrossWeight.trim() && sqcTareWeight.trim() && !Number.isNaN(Number(sqcGrossWeight) - Number(sqcTareWeight)) ? (
-                  <Text style={{ fontSize: 12, color: DS.primary, fontWeight: "600" }}>
-                    Calculated Net Weight: {(Number(sqcGrossWeight) - Number(sqcTareWeight)).toFixed(2)} kg
-                  </Text>
-                ) : null}
-                <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-                  <Text style={{ fontSize: 12, color: DS.textSecondary, fontWeight: "600" }}>Seal Present:</Text>
-                  <View style={{ flexDirection: "row", gap: 6 }}>
-                    {(["YES", "NO"] as const).map((v) => (
-                      <TouchableOpacity
-                        key={v}
-                        onPress={() => setSqcPresenceOfSeal(v)}
-                        style={{ paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12, borderWidth: 1, borderColor: sqcPresenceOfSeal === v ? DS.primary : DS.border, backgroundColor: sqcPresenceOfSeal === v ? DS.blueSoft : DS.white }}
-                      >
-                        <Text style={{ fontSize: 12, color: sqcPresenceOfSeal === v ? DS.primary : DS.textSecondary }}>{v}</Text>
-                      </TouchableOpacity>
-                    ))}
-                  </View>
-                </View>
-                <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-                  <Text style={{ fontSize: 12, color: DS.textSecondary, fontWeight: "600" }}>Bung Leak:</Text>
-                  <View style={{ flexDirection: "row", gap: 6 }}>
-                    {(["NO", "YES"] as const).map((v) => (
-                      <TouchableOpacity
-                        key={v}
-                        onPress={() => setSqcBungLeak(v)}
-                        style={{ paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12, borderWidth: 1, borderColor: sqcBungLeak === v ? (v === "YES" ? DS.red : DS.green) : DS.border, backgroundColor: sqcBungLeak === v ? (v === "YES" ? DS.redSoft : DS.greenSoft) : DS.white }}
-                      >
-                        <Text style={{ fontSize: 12, color: sqcBungLeak === v ? (v === "YES" ? DS.red : DS.green) : DS.textSecondary }}>{v}</Text>
-                      </TouchableOpacity>
-                    ))}
-                  </View>
-                </View>
-                <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-                  <Text style={{ fontSize: 12, color: DS.textSecondary, fontWeight: "600" }}>Body Leak:</Text>
-                  <View style={{ flexDirection: "row", gap: 6 }}>
-                    {(["NO", "YES"] as const).map((v) => (
-                      <TouchableOpacity
-                        key={v}
-                        onPress={() => setSqcBodyLeak(v)}
-                        style={{ paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12, borderWidth: 1, borderColor: sqcBodyLeak === v ? (v === "YES" ? DS.red : DS.green) : DS.border, backgroundColor: sqcBodyLeak === v ? (v === "YES" ? DS.redSoft : DS.greenSoft) : DS.white }}
-                      >
-                        <Text style={{ fontSize: 12, color: sqcBodyLeak === v ? (v === "YES" ? DS.red : DS.green) : DS.textSecondary }}>{v}</Text>
-                      </TouchableOpacity>
-                    ))}
-                  </View>
-                </View>
-                <TextInput
-                  placeholder="SQC Remarks"
-                  placeholderTextColor={DS.textTertiary}
-                  value={sqcRemarks}
-                  onChangeText={setSqcRemarks}
-                  style={{ borderWidth: 1, borderColor: DS.border, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 8, color: DS.textPrimary }}
-                />
-              </View>
-            )}
+          <View>
+            <SqcInspection load={loadData} value={inspection} onChange={value => {
+              setInspection(value);
+              setInspectionError("");
+            }} />
+            {!!inspectionError && <Text style={{ color: DS.red, marginBottom: 12 }}>{inspectionError}</Text>}
           </View>
         )}
 

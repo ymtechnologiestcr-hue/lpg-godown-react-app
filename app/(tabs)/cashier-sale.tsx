@@ -1,3 +1,2 @@
-import GodownCashierSaleScreen from '../../src/screens/godown/GodownCashierSaleScreen';
-
-export default GodownCashierSaleScreen;
+// Preserve old shortcuts without exposing the retired demonstration records.
+export { default } from './godown-expenses';

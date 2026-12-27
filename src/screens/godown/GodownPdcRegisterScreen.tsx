@@ -1,393 +1,177 @@
 import { Ionicons } from '@expo/vector-icons';
-import { router, useFocusEffect } from 'expo-router';
+import { useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
-import {
-  ActivityIndicator,
-  Alert,
-  StyleSheet,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View,
-} from 'react-native';
-
+import { ActivityIndicator, Text, TouchableOpacity, View } from 'react-native';
 import AppHeader from '../../components/common/AppHeader';
 import ScreenContainer from '../../components/common/ScreenContainer';
-import { DS, RADIUS, TYPO, WEIGHT } from '../../constants/designSystem';
 import {
-  createPdcEntry,
-  getCylinderProducts,
-  getDriverLists,
-  getGodownVehicles,
-  getPdcRegister,
-  GodownVehicle,
+  Choice, Field, groupEntries, InspectionTable, localDate, pdcColumns, RegisterTitle, sheet, validDate,
+} from '../../components/godown/InspectionRegister';
+import { DS } from '../../constants/designSystem';
+import { useDateRange } from '../../context/DateRangeContext';
+import {
+  createPdcEntry, getCylinderProducts, getDriverLists, getGodownVehicles, getPdcRegister,
+  type GodownVehicle, type PdcEntry,
 } from '../../services/godownService';
 
-const todayIso = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-};
+type Option = { id: number; name: string; vehicle?: string };
+type Trip = Record<string, string>;
+type SavedTrip = { id: number; checkDate: string; vehicleNumber: string; driverName: string; categoryName: string; cylinderCount: number };
+const newTrip = (index: number): Trip => ({ tripNo: (['I', 'II', 'III', 'IV'][index] || index + 1) + ' trip' });
 
 export default function GodownPdcRegisterScreen() {
-  const [entries, setEntries] = useState<any[]>([]);
+  const { range } = useDateRange();
   const [vehicles, setVehicles] = useState<GodownVehicle[]>([]);
-  const [drivers, setDrivers] = useState<any[]>([]);
-  const [products, setProducts] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-  const [viewMode, setViewMode] = useState<'form' | 'report'>('form');
+  const [drivers, setDrivers] = useState<Option[]>([]);
+  const [products, setProducts] = useState<Option[]>([]);
+  const [entries, setEntries] = useState<SavedTrip[]>([]);
+  const [report, setReport] = useState(false);
+  const [savedDate, setSavedDate] = useState('');
+  const [date, setDate] = useState(() => localDate());
+  const [vehicle, setVehicle] = useState('');
+  const [driver, setDriver] = useState('');
+  const [driverId, setDriverId] = useState<number | null>(null);
+  const [product, setProduct] = useState<Option | null>(null);
+  const [trips, setTrips] = useState<Trip[]>([newTrip(0)]);
+  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [loadError, setLoadError] = useState('');
 
-  const [checkDate, setCheckDate] = useState(todayIso);
-  const [selectedVehicleId, setSelectedVehicleId] = useState<number | null>(null);
-  const [vehicleNo, setVehicleNo] = useState('');
-  const [selectedDriver, setSelectedDriver] = useState<any>(null);
-  const [selectedProduct, setSelectedProduct] = useState<any>(null);
-  const [tripNo, setTripNo] = useState('');
-  const [noOfCylinders, setNoOfCylinders] = useState('');
-  const [weightCheck, setWeightCheck] = useState<'OK' | 'NOT_OK'>('OK');
-  const [sealOk, setSealOk] = useState<'OK' | 'NOT_OK'>('OK');
-  const [bungLeak, setBungLeak] = useState<'NO' | 'YES'>('NO');
-  const [bodyLeak, setBodyLeak] = useState<'NO' | 'YES'>('NO');
-  const [stDue, setStDue] = useState<'NO' | 'YES'>('NO');
-  const [remarks, setRemarks] = useState('');
-
-  const loadData = useCallback(async (isRefresh = false) => {
+  const load = useCallback(async () => {
+    setLoading(true);
+    setLoadError('');
     try {
-      if (isRefresh) setRefreshing(true);
-      else setLoading(true);
-      const [regList, vehList, drvList, prodData] = await Promise.all([
-        getPdcRegister(),
-        getGodownVehicles().catch(() => []),
-        getDriverLists().catch(() => []),
-        getCylinderProducts().catch(() => ({ domestic: [], commercial: [] })),
+      const [history, fleet, people, items] = await Promise.all([
+        getPdcRegister(range), getGodownVehicles().catch(() => []),
+        getDriverLists().catch(() => []), getCylinderProducts(),
       ]);
-      setEntries(regList);
-      setVehicles(vehList);
-      setDrivers(drvList);
-      const flatProds = [...(prodData?.domestic || []), ...(prodData?.commercial || [])];
-      setProducts(flatProds);
-      if (!selectedDriver && drvList.length > 0) setSelectedDriver(drvList[0]);
-      if (!selectedProduct && flatProds.length > 0) setSelectedProduct(flatProds[0]);
-    } catch (err) {
-      console.log('PDC load error:', err);
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, []);
+      setEntries(history);
+      setVehicles(fleet);
+      setDrivers(people);
+      setProducts([...(items.domestic || []), ...(items.commercial || [])]);
+    } catch {
+      setLoadError('Could not load the register. Pull down to retry.');
+    } finally { setLoading(false); }
+  }, [range]);
+  useFocusEffect(useCallback(() => { void load(); }, [load]));
 
-  useFocusEffect(
-    useCallback(() => {
-      void loadData();
-    }, [loadData])
-  );
-
-  const handleSave = async () => {
-    const qty = Number(noOfCylinders);
-    if (!qty || qty <= 0) {
-      Alert.alert('Required', 'Please enter a valid No. of cylinders.');
-      return;
+  async function save() {
+    if (saving) return;
+    if (!validDate(date)) return setError('Enter the date as YYYY-MM-DD.');
+    if (!vehicle.trim() || !driver.trim() || !product) {
+      return setError('Enter the vehicle and deliveryman, then choose a cylinder category.');
     }
-    if (!vehicleNo.trim() && !selectedVehicleId) {
-      Alert.alert('Required', 'Please select or enter a Vehicle Number.');
-      return;
+    const rows: PdcEntry[] = [];
+    const used = new Set<string>();
+    for (const [index, trip] of trips.entries()) {
+      const key = trip.tripNo.trim().toLowerCase();
+      if (!key || used.has(key) || !/^\d+$/.test(trip.cylinderCount) || !Number(trip.cylinderCount)) {
+        return setError(`Row ${index + 1} needs a unique trip number and a positive cylinder count.`);
+      }
+      used.add(key);
+      if (!trip.weightCheck || !trip.sealOk || !trip.bungLeak || !trip.bodyLeak || !trip.stDue) {
+        return setError(`Choose all five check results for ${trip.tripNo}.`);
+      }
+      rows.push({
+        check_date: date, vehicle_no: vehicle.trim(), driver_id: driverId, delivery_boy_name: driver.trim(),
+        product_id: product.id, category: product.name, trip_no: trip.tripNo.trim(),
+        no_of_cylinders: Number(trip.cylinderCount),
+        weight_check: trip.weightCheck === 'OK' ? 'OK' : 'NOT_OK',
+        seal_ok: trip.sealOk === 'OK' ? 'OK' : 'NOT_OK',
+        bung_leak: trip.bungLeak === 'YES' ? 'YES' : 'NO',
+        body_leak: trip.bodyLeak === 'YES' ? 'YES' : 'NO',
+        st_due: trip.stDue === 'YES' ? 'YES' : 'NO',
+        signature: trip.signature?.trim(), remarks: trip.remarks?.trim(),
+      });
     }
     try {
-      setSubmitting(true);
-      await createPdcEntry({
-        check_date: checkDate,
-        vehicle_id: selectedVehicleId,
-        vehicle_no: vehicleNo.trim() || undefined,
-        driver_id: selectedDriver?.id || null,
-        delivery_boy_name: selectedDriver?.name || undefined,
-        product_id: selectedProduct?.id || null,
-        category: selectedProduct?.name || selectedProduct?.type || 'Domestic',
-        trip_no: tripNo.trim() || undefined,
-        no_of_cylinders: qty,
-        weight_check: weightCheck,
-        seal_ok: sealOk,
-        bung_leak: bungLeak,
-        body_leak: bodyLeak,
-        st_due: stDue,
-        remarks: remarks.trim() || undefined,
-      });
-      Alert.alert('Saved', 'Pre Delivery Check (PDC) entry recorded.');
-      setTripNo('');
-      setNoOfCylinders('');
-      setWeightCheck('OK');
-      setSealOk('OK');
-      setBungLeak('NO');
-      setBodyLeak('NO');
-      setStDue('NO');
-      setRemarks('');
-      await loadData();
-      setViewMode('report');
-    } catch (error: any) {
-      Alert.alert('Error', error?.response?.data?.message || 'Failed to save PDC entry.');
-    } finally {
-      setSubmitting(false);
-    }
-  };
+      setError('');
+      setSaving(true);
+      await createPdcEntry({ entries: rows });
+      setTrips([newTrip(0)]);
+      setSavedDate(date);
+      setReport(true);
+      await load();
+    } catch (err: any) {
+      setError(err?.response?.data?.message || 'Could not save the register. Please try again.');
+    } finally { setSaving(false); }
+  }
 
+  const groups = groupEntries(entries, r => JSON.stringify([r.checkDate, r.vehicleNumber, r.driverName, r.categoryName]));
   return (
-    <ScreenContainer refreshing={refreshing} onRefresh={() => void loadData(true)}>
+    <ScreenContainer refreshing={loading} onRefresh={load}>
       <AppHeader />
-      <View style={styles.content}>
-        <View style={styles.headerRow}>
-          <TouchableOpacity onPress={() => router.back()}>
-            <Ionicons name="arrow-back" size={23} color={DS.textPrimary} />
-          </TouchableOpacity>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.title}>Pre Delivery Check (PDC)</Text>
-            <Text style={styles.subtitle}>Daily cylinder dispatch safety register</Text>
+      <View style={sheet.page}>
+        <RegisterTitle title="PRE DELIVERY CHECK REGISTER" />
+        <View style={sheet.line}>
+          <Choice selected={!report} onPress={() => { setReport(false); setSavedDate(''); }}>New check</Choice>
+          <Choice selected={report} onPress={() => setReport(true)}>Report ({entries.length})</Choice>
+        </View>
+        {report && !!savedDate && (
+          <Text style={[sheet.hint, { color: DS.green }]} accessibilityLiveRegion="polite">
+            Checks saved for {savedDate}.{savedDate < range.startDate || savedDate > range.endDate
+              ? ' Change the date range above to include this day.' : ''}
+          </Text>
+        )}
+        {!!loadError && <Text style={sheet.error}>{loadError}</Text>}
+        {!report ? <>
+          <View style={sheet.card}>
+            <View style={sheet.line}>
+              <Field label="Date" value={date} onChange={setDate} hint="YYYY-MM-DD" />
+              <Field label="Vehicle No." value={vehicle} onChange={setVehicle} />
+            </View>
+            {!!vehicles.length && <View style={sheet.line}>{vehicles.map(v =>
+              <Choice key={v.id} selected={vehicle === v.vehicleNumber}
+                onPress={() => setVehicle(v.vehicleNumber)}>{v.vehicleNumber}</Choice>
+            )}</View>}
+            <View style={sheet.line}>
+              <Field label="Deliveryman name" value={driver} onChange={v => { setDriver(v); setDriverId(null); }} />
+            </View>
+            {!!drivers.length && <View style={sheet.line}>{drivers.map(d =>
+              <Choice key={d.id} selected={driverId === d.id} onPress={() => {
+                setDriver(d.name);
+                setDriverId(d.id);
+                if (!vehicle && d.vehicle && d.vehicle !== 'N/A') setVehicle(d.vehicle);
+              }}>{d.name}</Choice>
+            )}</View>}
+            <Text style={sheet.label}>Cylinder category</Text>
+            <View style={sheet.line}>
+              {products.map(p => <Choice key={p.id} selected={p.id === product?.id} onPress={() => setProduct(p)}>{p.name}</Choice>)}
+              {!loading && !products.length && <Text style={sheet.hint}>No cylinder products available.</Text>}
+            </View>
           </View>
-        </View>
-
-        <View style={styles.segment}>
-          <TouchableOpacity
-            style={[styles.segmentBtn, viewMode === 'form' && styles.segmentActive]}
-            onPress={() => setViewMode('form')}
-          >
-            <Text style={[styles.segmentText, viewMode === 'form' && styles.segmentTextActive]}>
-              New Check
-            </Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={[styles.segmentBtn, viewMode === 'report' && styles.segmentActive]}
-            onPress={() => setViewMode('report')}
-          >
-            <Text style={[styles.segmentText, viewMode === 'report' && styles.segmentTextActive]}>
-              Report ({entries.length})
-            </Text>
-          </TouchableOpacity>
-        </View>
-
-        {loading ? (
-          <ActivityIndicator color={DS.primary} style={{ marginTop: 40 }} />
-        ) : viewMode === 'form' ? (
-          <View style={styles.card}>
-            <Text style={styles.label}>CHECK DATE (YYYY-MM-DD)</Text>
-            <TextInput style={styles.input} value={checkDate} onChangeText={setCheckDate} />
-
-            <Text style={styles.label}>VEHICLE NUMBER *</Text>
-            {vehicles.length > 0 && (
-              <View style={styles.chipWrap}>
-                {vehicles.map((v) => (
-                  <TouchableOpacity
-                    key={v.id}
-                    style={[styles.chip, selectedVehicleId === v.id && styles.chipActive]}
-                    onPress={() => {
-                      setSelectedVehicleId(v.id);
-                      setVehicleNo(v.vehicleNumber);
-                    }}
-                  >
-                    <Text style={[styles.chipText, selectedVehicleId === v.id && styles.chipTextActive]}>
-                      {v.vehicleNumber}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-            )}
-            <TextInput
-              style={styles.input}
-              placeholder="Or enter vehicle number"
-              placeholderTextColor={DS.textTertiary}
-              value={vehicleNo}
-              onChangeText={(t) => {
-                setVehicleNo(t);
-                setSelectedVehicleId(null);
-              }}
-            />
-
-            <Text style={styles.label}>DELIVERY BOY</Text>
-            <View style={styles.chipWrap}>
-              {drivers.map((d) => (
-                <TouchableOpacity
-                  key={d.id}
-                  style={[styles.chip, selectedDriver?.id === d.id && styles.chipActive]}
-                  onPress={() => setSelectedDriver(d)}
-                >
-                  <Text style={[styles.chipText, selectedDriver?.id === d.id && styles.chipTextActive]}>
-                    {d.name}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-
-            <Text style={styles.label}>CATEGORY / ITEM</Text>
-            <View style={styles.chipWrap}>
-              {products.map((p) => (
-                <TouchableOpacity
-                  key={p.id}
-                  style={[styles.chip, selectedProduct?.id === p.id && styles.chipActive]}
-                  onPress={() => setSelectedProduct(p)}
-                >
-                  <Text style={[styles.chipText, selectedProduct?.id === p.id && styles.chipTextActive]}>
-                    {p.name}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-
-            <View style={styles.twoCol}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.label}>TRIP NO</Text>
-                <TextInput
-                  style={styles.input}
-                  placeholder="e.g. 12"
-                  placeholderTextColor={DS.textTertiary}
-                  value={tripNo}
-                  onChangeText={setTripNo}
-                />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.label}>NO. OF CYLINDERS *</Text>
-                <TextInput
-                  style={styles.input}
-                  placeholder="e.g. 40"
-                  placeholderTextColor={DS.textTertiary}
-                  keyboardType="number-pad"
-                  value={noOfCylinders}
-                  onChangeText={setNoOfCylinders}
-                />
-              </View>
-            </View>
-
-            <TogglePair label="WEIGHT CHECK" value={weightCheck} options={['OK', 'NOT_OK']} onChange={(v: any) => setWeightCheck(v)} />
-            <TogglePair label="SEAL OK" value={sealOk} options={['OK', 'NOT_OK']} onChange={(v: any) => setSealOk(v)} />
-            <TogglePair label="BUNG LEAK" value={bungLeak} options={['NO', 'YES']} onChange={(v: any) => setBungLeak(v)} badValue="YES" />
-            <TogglePair label="BODY LEAK" value={bodyLeak} options={['NO', 'YES']} onChange={(v: any) => setBodyLeak(v)} badValue="YES" />
-            <TogglePair label="ST DUE" value={stDue} options={['NO', 'YES']} onChange={(v: any) => setStDue(v)} badValue="YES" />
-
-            <Text style={styles.label}>REMARKS</Text>
-            <TextInput
-              style={[styles.input, { minHeight: 68, textAlignVertical: 'top' }]}
-              placeholder="Optional remarks..."
-              placeholderTextColor={DS.textTertiary}
-              multiline
-              value={remarks}
-              onChangeText={setRemarks}
-            />
-
-            <TouchableOpacity
-              style={[styles.saveBtn, submitting && { opacity: 0.5 }]}
-              onPress={handleSave}
-              disabled={submitting}
-            >
-              <Text style={styles.saveBtnText}>{submitting ? 'Saving...' : 'Save PDC Entry'}</Text>
+          <View style={sheet.card}>
+            <Text style={sheet.label}>Trip checks · {trips.length}</Text>
+            <Text style={sheet.hint}>Choose one result per check. Yes means a leak is present or ST is due. The deliveryman can type a name to sign.</Text>
+            <InspectionTable columns={pdcColumns} rows={trips}
+              onEdit={(i, field, value) => setTrips(old => old.map((r, j) => i === j ? { ...r, [field]: value } : r))}
+              onRemove={i => setTrips(old => old.filter((_, j) => i !== j))} />
+            <TouchableOpacity style={sheet.add} onPress={() => setTrips(old => {
+              let index = old.length;
+              while (old.some(row => row.tripNo.trim().toLowerCase() === newTrip(index).tripNo.toLowerCase())) index++;
+              return [...old, newTrip(index)];
+            })}>
+              <Ionicons name="add-circle-outline" color={DS.primary} size={20} />
+              <Text style={sheet.link}>Add trip</Text>
+            </TouchableOpacity>
+            {!!error && <Text style={sheet.error}>{error}</Text>}
+            <TouchableOpacity style={sheet.submit} onPress={save} disabled={saving}>
+              <Text style={[sheet.label, { color: DS.white }]}>{saving ? 'Saving…' : 'Save checks'}</Text>
             </TouchableOpacity>
           </View>
-        ) : entries.length === 0 ? (
-          <View style={styles.emptyBox}>
-            <Text style={styles.emptyText}>No PDC register entries yet.</Text>
-          </View>
-        ) : (
-          entries.map((row) => (
-            <View key={row.id} style={styles.reportCard}>
-              <View style={styles.reportTop}>
-                <Text style={styles.reportTitle}>
-                  {row.vehicleNumber || row.vehicleNo || '-'} {row.tripNo ? `· Trip #${row.tripNo}` : ''}
-                </Text>
-                <Text style={styles.reportDate}>{row.checkDate}</Text>
-              </View>
-              <Text style={styles.reportSub}>
-                {row.driverName || row.deliveryBoyName || '-'} · {row.categoryName || row.category || '-'} · {row.cylinderCount ?? row.noOfCylinders ?? 0} cylinders
-              </Text>
-              <View style={styles.badgeWrap}>
-                <Badge label={`Wt: ${row.weightCheck}`} ok={row.weightCheck === 'OK'} />
-                <Badge label={`Seal: ${row.sealOk}`} ok={row.sealOk === 'OK'} />
-                <Badge label={`Bung: ${row.bungLeak}`} ok={row.bungLeak === 'NO'} />
-                <Badge label={`Body: ${row.bodyLeak}`} ok={row.bodyLeak === 'NO'} />
-                <Badge label={`ST Due: ${row.stDue}`} ok={row.stDue === 'NO'} />
-              </View>
-              {row.remarks ? <Text style={styles.remarks}>{row.remarks}</Text> : null}
-            </View>
-          ))
-        )}
+        </> : loading ? <ActivityIndicator /> : <>
+          {!loadError && !groups.length && <Text style={sheet.hint}>No checks in the selected date range.</Text>}
+          {!loadError && groups.map(([key, rows]) => {
+            const head = rows[0];
+            return <View key={key} style={sheet.card}>
+              <Text style={sheet.label}>Vehicle No. {head.vehicleNumber} · Date {head.checkDate}</Text>
+              <Text style={sheet.hint}>{head.driverName} · {head.categoryName} · {rows.reduce((sum, r) => sum + r.cylinderCount, 0)} cylinders</Text>
+              <InspectionTable columns={pdcColumns} rows={[...rows].sort((a, b) => a.id - b.id)} />
+            </View>;
+          })}
+        </>}
       </View>
     </ScreenContainer>
   );
 }
-
-function TogglePair({ label, value, options, onChange, badValue = 'NOT_OK' }: any) {
-  return (
-    <View style={styles.toggleRow}>
-      <Text style={styles.toggleLabel}>{label}</Text>
-      <View style={{ flexDirection: 'row', gap: 8 }}>
-        {options.map((opt: string) => {
-          const active = value === opt;
-          const isBad = opt === badValue;
-          return (
-            <TouchableOpacity
-              key={opt}
-              style={[
-                styles.toggleBtn,
-                active && {
-                  backgroundColor: isBad ? DS.redSoft : DS.greenSoft,
-                  borderColor: isBad ? DS.red : DS.green,
-                },
-              ]}
-              onPress={() => onChange(opt)}
-            >
-              <Text
-                style={[
-                  styles.toggleText,
-                  active && { color: isBad ? DS.red : DS.green, fontWeight: WEIGHT.bold },
-                ]}
-              >
-                {opt.replace('_', ' ')}
-              </Text>
-            </TouchableOpacity>
-          );
-        })}
-      </View>
-    </View>
-  );
-}
-
-function Badge({ label, ok }: { label: string; ok: boolean }) {
-  return (
-    <View style={[styles.badge, { backgroundColor: ok ? DS.greenSoft : DS.redSoft }]}>
-      <Text style={[styles.badgeText, { color: ok ? DS.green : DS.red }]}>{label}</Text>
-    </View>
-  );
-}
-
-const styles = StyleSheet.create({
-  content: { padding: 16, paddingBottom: 100 },
-  headerRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 14 },
-  title: { ...TYPO.h5, color: DS.textPrimary },
-  subtitle: { ...TYPO.c1, color: DS.textSecondary },
-  segment: { flexDirection: 'row', backgroundColor: DS.surface, borderRadius: RADIUS.md, padding: 4, marginBottom: 14 },
-  segmentBtn: { flex: 1, paddingVertical: 10, borderRadius: RADIUS.sm, alignItems: 'center' },
-  segmentActive: { backgroundColor: DS.white, borderWidth: 1, borderColor: DS.border },
-  segmentText: { ...TYPO.c2, color: DS.textSecondary, fontWeight: WEIGHT.semibold },
-  segmentTextActive: { color: DS.primary },
-  card: { backgroundColor: DS.white, borderWidth: 1, borderColor: DS.border, borderRadius: RADIUS.lg, padding: 14 },
-  label: { ...TYPO.c2, fontWeight: WEIGHT.bold, color: DS.textSecondary, marginTop: 10, marginBottom: 6 },
-  input: { borderWidth: 1, borderColor: DS.border, borderRadius: RADIUS.md, paddingHorizontal: 12, paddingVertical: 10, color: DS.textPrimary, backgroundColor: DS.white },
-  chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 8 },
-  chip: { paddingHorizontal: 10, paddingVertical: 7, borderRadius: RADIUS.pill, borderWidth: 1, borderColor: DS.border, backgroundColor: DS.surface },
-  chipActive: { borderColor: DS.primary, backgroundColor: DS.primarySoft },
-  chipText: { ...TYPO.c1, color: DS.textPrimary },
-  chipTextActive: { color: DS.primary, fontWeight: WEIGHT.bold },
-  twoCol: { flexDirection: 'row', gap: 10 },
-  toggleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: DS.divider },
-  toggleLabel: { ...TYPO.c2, fontWeight: WEIGHT.semibold, color: DS.textPrimary },
-  toggleBtn: { paddingHorizontal: 14, paddingVertical: 6, borderRadius: RADIUS.pill, borderWidth: 1, borderColor: DS.border },
-  toggleText: { ...TYPO.c1, color: DS.textSecondary },
-  saveBtn: { marginTop: 18, backgroundColor: DS.primary, paddingVertical: 14, borderRadius: RADIUS.md, alignItems: 'center' },
-  saveBtnText: { ...TYPO.s2, color: DS.white },
-  emptyBox: { padding: 30, alignItems: 'center', backgroundColor: DS.white, borderRadius: RADIUS.lg, borderWidth: 1, borderColor: DS.border },
-  emptyText: { ...TYPO.b4, color: DS.textSecondary },
-  reportCard: { backgroundColor: DS.white, borderWidth: 1, borderColor: DS.border, borderRadius: RADIUS.lg, padding: 14, marginBottom: 10 },
-  reportTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  reportTitle: { ...TYPO.s2, color: DS.textPrimary },
-  reportDate: { ...TYPO.c1, color: DS.textSecondary },
-  reportSub: { ...TYPO.c1, color: DS.textSecondary, marginTop: 4 },
-  badgeWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10 },
-  badge: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: RADIUS.sm },
-  badgeText: { ...TYPO.c2, fontWeight: WEIGHT.semibold },
-  remarks: { ...TYPO.c1, color: DS.textSecondary, marginTop: 8, fontStyle: 'italic' },
-});

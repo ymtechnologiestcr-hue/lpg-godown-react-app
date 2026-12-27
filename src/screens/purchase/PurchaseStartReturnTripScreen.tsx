@@ -58,7 +58,7 @@ export default function PurchaseStartReturnTripScreen() {
     if (!storedUserId || !loadId) { alert(`Missing data: userId=${storedUserId}, loadId=${loadId}`); return; }
     try {
       setSubmitting(true);
-      const trip = await startEmptyCylinderTrip({
+      await startEmptyCylinderTrip({
         userId: storedUserId,
         emptyLoadId: Number(loadId),
         odometerReading: Number(odometerReading),

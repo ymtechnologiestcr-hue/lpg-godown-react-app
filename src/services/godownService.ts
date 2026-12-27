@@ -260,7 +260,7 @@ export const getPdcRegister = async (params?: { startDate?: string; endDate?: st
   return Array.isArray(res.data?.data) ? res.data.data : [];
 };
 
-export const createPdcEntry = async (payload: {
+export type PdcEntry = {
   check_date?: string;
   vehicle_id?: number | null;
   vehicle_no?: string;
@@ -275,8 +275,11 @@ export const createPdcEntry = async (payload: {
   bung_leak: 'NO' | 'YES';
   body_leak: 'NO' | 'YES';
   st_due: 'NO' | 'YES';
+  signature?: string;
   remarks?: string;
-}) => {
+};
+
+export const createPdcEntry = async (payload: PdcEntry | { entries: PdcEntry[] }) => {
   const res = await api.post('/godown/pdc-register', payload);
   return res.data;
 };
@@ -294,6 +297,7 @@ export const createSqcEntry = async (payload: {
   invoice_no?: string;
   invoice_date?: string;
   quantity?: number;
+  driver_name?: string;
   drawn_by?: string;
   serial_number?: string;
   test_date?: string;

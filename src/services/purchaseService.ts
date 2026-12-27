@@ -107,6 +107,7 @@ export const startEmptyCylinderTrip = async (payload: {
 
   const res = await fetchUpload("/upload/odometer", formData);
   queryClient.invalidateQueries({ queryKey: ["purchase"] });
+  queryClient.invalidateQueries({ queryKey: ["empty-cylinder-loads"] });
   return res.data;
 };
 
@@ -235,7 +236,7 @@ export const submitPurchaseTrip = async (payload: {
   const res = await fetchUpload("/upload/odometer", formData);
   queryClient.invalidateQueries({ queryKey: ["purchase"] });
   queryClient.invalidateQueries({ queryKey: ["empty-cylinder-loads"] });
-  return res.data;
+  return payload.emptyLoadId ? { systemShortage: res.systemShortage } : res.data;
 };
 
 export const getActivePurchaseTrip = (userId: number, forceRefresh = false) =>

@@ -4,7 +4,6 @@ import { router, useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   DeviceEventEmitter,
   FlatList,
   RefreshControl,
@@ -16,7 +15,6 @@ import {
 import { AUTH_USER_KEY } from "../../constants/auth";
 import { DS, PALETTE, RADIUS, TYPO, WEIGHT } from "../../constants/designSystem";
 import {
-  acceptEmptyCylinderLoad,
   getEmptyCylinderLoads,
 } from "../../services/emptyCylinderLoadService";
 import type { EmptyCylinderLoad } from "../../types";
@@ -25,7 +23,6 @@ export default function PurchaseSelectReturnLoadScreen() {
   const [loads, setLoads] = useState<EmptyCylinderLoad[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [busyLoadId, setBusyLoadId] = useState<number | null>(null);
 
   const fetchLoads = useCallback(async (withRefresh = false) => {
     try {
@@ -75,43 +72,22 @@ export default function PurchaseSelectReturnLoadScreen() {
     return () => subscription.remove();
   }, [fetchLoads]);
 
-  const handleSelectLoad = async (item: EmptyCylinderLoad) => {
-    if (item.status === "ACCEPTED") {
-      router.push({
-        pathname: "/purchase/start-return-trip",
-        params: { loadId: item.id },
-      } as any);
-      return;
-    }
-
-    try {
-      setBusyLoadId(item.id);
-      await acceptEmptyCylinderLoad(item.id);
-      DeviceEventEmitter.emit("PURCHASE_FLOW_UPDATED");
-      router.push({
-        pathname: "/purchase/start-return-trip",
-        params: { loadId: item.id },
-      } as any);
-    } catch (error: any) {
-      Alert.alert(
-        "Unable to accept load",
-        error?.response?.data?.message || "Please try again.",
-      );
-    } finally {
-      setBusyLoadId(null);
-    }
+  const handleSelectLoad = (item: EmptyCylinderLoad) => {
+    // The server accepts pending stock only when the driver submits the odometer.
+    router.push({
+      pathname: "/purchase/start-return-trip",
+      params: { loadId: item.id },
+    } as any);
   };
 
   const renderItem = ({ item }: { item: EmptyCylinderLoad }) => {
     const isPending = item.status === "PENDING";
     const defectiveTotal = Number(item.totalDefectiveQuantity || 0);
-    const isBusy = busyLoadId === item.id;
 
     return (
       <View style={styles.card}>
         <TouchableOpacity
           activeOpacity={0.85}
-          disabled={isBusy}
           onPress={() => handleSelectLoad(item)}
         >
           <View style={styles.cardHeader}>
@@ -163,17 +139,12 @@ export default function PurchaseSelectReturnLoadScreen() {
           </TouchableOpacity>
 
           <TouchableOpacity
-            style={[styles.acceptButton, isBusy && styles.disabledButton]}
-            disabled={isBusy}
+            style={styles.acceptButton}
             onPress={() => handleSelectLoad(item)}
           >
-            {isBusy ? (
-              <ActivityIndicator size="small" color={DS.white} />
-            ) : (
-              <Text style={styles.acceptButtonText}>
-                {isPending ? "Accept & Start Trip" : "Start Return Trip"}
-              </Text>
-            )}
+            <Text style={styles.acceptButtonText}>
+              {isPending ? "Accept & Start Trip" : "Start Return Trip"}
+            </Text>
           </TouchableOpacity>
         </View>
       </View>
