@@ -100,7 +100,7 @@ export default function GodownPdcRegisterScreen() {
 
   const groups = groupEntries(entries, r => JSON.stringify([r.checkDate, r.vehicleNumber, r.driverName, r.categoryName]));
   return (
-    <ScreenContainer refreshing={loading} onRefresh={load}>
+    <ScreenContainer refreshing={loading} onRefresh={load} keyboardDismissMode="on-drag">
       <AppHeader />
       <View style={sheet.page}>
         <RegisterTitle title="PRE DELIVERY CHECK REGISTER" />
@@ -147,7 +147,7 @@ export default function GodownPdcRegisterScreen() {
             <InspectionTable columns={pdcColumns} rows={trips}
               onEdit={(i, field, value) => setTrips(old => old.map((r, j) => i === j ? { ...r, [field]: value } : r))}
               onRemove={i => setTrips(old => old.filter((_, j) => i !== j))} />
-            <TouchableOpacity style={sheet.add} onPress={() => setTrips(old => {
+            <TouchableOpacity accessibilityRole="button" style={sheet.addRow} onPress={() => setTrips(old => {
               let index = old.length;
               while (old.some(row => row.tripNo.trim().toLowerCase() === newTrip(index).tripNo.toLowerCase())) index++;
               return [...old, newTrip(index)];

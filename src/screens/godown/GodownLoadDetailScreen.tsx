@@ -2,13 +2,14 @@ import { Ionicons } from "@expo/vector-icons";
 import * as FileSystem from "expo-file-system/legacy";
 import * as MediaLibrary from "expo-media-library";
 import { router, useLocalSearchParams } from "expo-router";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
   DeviceEventEmitter,
   Image,
   Platform,
+  ScrollView,
   Share,
   StyleSheet,
   Text,
@@ -17,11 +18,13 @@ import {
 } from "react-native";
 
 import { type Inspection, inspectionEntries, SqcInspection } from "../../components/godown/SqcInspection";
+import { useCompactRegister } from "../../components/godown/InspectionRegister";
 import AppHeader from "../../components/common/AppHeader";
 import ScreenContainer from "../../components/common/ScreenContainer";
 import {
   DS,
   EYEBROW,
+  PALETTE,
   RADIUS,
   TYPO,
   WEIGHT,
@@ -83,6 +86,10 @@ export default function GodownLoadDetailScreen() {
   >(null);
   const [inspection, setInspection] = useState<Inspection | null>(null);
   const [inspectionError, setInspectionError] = useState("");
+  const scrollRef = useRef<ScrollView>(null);
+  const contentTop = useRef(0);
+  const revealInspection = useRef(false);
+  const compact = useCompactRegister();
 
   const fetchLoadDetail = useCallback(async (isRefresh = false) => {
     try {
@@ -164,7 +171,8 @@ export default function GodownLoadDetailScreen() {
       const msg =
         error?.response?.data?.message ||
         "Failed to approve stock. Please try again.";
-      Alert.alert("Approval Failed", msg);
+      if (Platform.OS === "web") setInspectionError(msg);
+      else Alert.alert("Approval Failed", msg);
     } finally {
       setApproving(false);
     }
@@ -337,10 +345,17 @@ export default function GodownLoadDetailScreen() {
   };
 
   return (
-    <ScreenContainer refreshing={refreshing} onRefresh={onRefresh}>
+    // Mount with the scroll ref and layout listeners when the loader is replaced.
+    <ScreenContainer
+      key="load-detail"
+      refreshing={refreshing}
+      onRefresh={onRefresh}
+      scrollRef={scrollRef}
+      keyboardDismissMode="on-drag"
+    >
       <AppHeader />
 
-      <View style={styles.content}>
+      <View style={styles.content} onLayout={e => { contentTop.current = e.nativeEvent.layout.y; }}>
         <View style={styles.pageHeader}>
           <TouchableOpacity onPress={() => router.back()}>
             <Ionicons name="arrow-back" size={23} color={DS.textPrimary} />
@@ -508,12 +523,22 @@ export default function GodownLoadDetailScreen() {
         )}
 
         {canApprove && !isApproved && !isTripActive && (
-          <View>
+          <View style={styles.inspection}
+            onLayout={event => {
+              if (!revealInspection.current) return;
+              revealInspection.current = false;
+              // Wait for the new section height before scrolling to the first field.
+              const y = contentTop.current + event.nativeEvent.layout.y - 12;
+              requestAnimationFrame(() => scrollRef.current?.scrollTo({ y, animated: true }));
+            }}>
             <SqcInspection load={loadData} value={inspection} onChange={value => {
+              revealInspection.current = compact && !inspection && !!value;
               setInspection(value);
               setInspectionError("");
             }} />
-            {!!inspectionError && <Text style={{ color: DS.red, marginBottom: 12 }}>{inspectionError}</Text>}
+            {!!inspectionError && (
+              <Text accessibilityRole="alert" style={styles.approvalError}>{inspectionError}</Text>
+            )}
           </View>
         )}
 
@@ -598,6 +623,14 @@ const styles = StyleSheet.create({
   content: {
     padding: 16,
     paddingBottom: 24,
+  },
+  inspection: {
+    marginTop: 16,
+  },
+  approvalError: {
+    ...TYPO.b4,
+    color: PALETTE.red700,
+    marginTop: 12,
   },
   pageHeader: {
     flexDirection: "row",

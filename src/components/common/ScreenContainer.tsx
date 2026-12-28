@@ -14,20 +14,24 @@ import { DS } from '../../constants/designSystem';
 
 type Props = ViewProps & {
   children: React.ReactNode;
+  scrollRef?: React.Ref<ScrollView>;
   refreshControl?: ScrollViewProps['refreshControl'];
   refreshing?: boolean;
   onRefresh?: () => void | Promise<void>;
   keyboardShouldPersistTaps?: ScrollViewProps['keyboardShouldPersistTaps'];
+  keyboardDismissMode?: ScrollViewProps['keyboardDismissMode'];
 };
 
 const WEB_PULL_THRESHOLD = 64;
 
 export default function ScreenContainer({
   children,
+  scrollRef,
   refreshControl,
   refreshing,
   onRefresh,
   keyboardShouldPersistTaps = 'handled',
+  keyboardDismissMode,
 }: Props) {
   const effectiveRefreshControl =
     refreshControl ??
@@ -79,6 +83,11 @@ export default function ScreenContainer({
     setWebPullDist(0);
   };
 
+  const handleTouchCancel = () => {
+    startYRef.current = null;
+    setWebPullDist(0);
+  };
+
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
       {Platform.OS === 'web' &&
@@ -90,13 +99,17 @@ export default function ScreenContainer({
       ) : null}
 
       <ScrollView
+        ref={scrollRef}
         style={styles.scroll}
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps={keyboardShouldPersistTaps}
+        keyboardDismissMode={Platform.OS === 'web' ? undefined : keyboardDismissMode}
         alwaysBounceVertical={Boolean(effectiveRefreshControl)}
         overScrollMode={effectiveRefreshControl ? 'always' : 'auto'}
-        refreshControl={effectiveRefreshControl}
+        // Web already handles pull-to-refresh above. Passing RefreshControl
+        // also wraps the scroll view in a second element with overflow: auto.
+        refreshControl={Platform.OS === 'web' ? undefined : effectiveRefreshControl}
         scrollEventThrottle={16}
         onScroll={(e) => {
           scrollYRef.current = e.nativeEvent.contentOffset.y;
@@ -104,6 +117,7 @@ export default function ScreenContainer({
         onTouchStart={Platform.OS === 'web' ? handleTouchStart : undefined}
         onTouchMove={Platform.OS === 'web' ? handleTouchMove : undefined}
         onTouchEnd={Platform.OS === 'web' ? handleTouchEnd : undefined}
+        onTouchCancel={Platform.OS === 'web' ? handleTouchCancel : undefined}
       >
         {children}
       </ScrollView>
@@ -114,10 +128,12 @@ export default function ScreenContainer({
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
+    minHeight: 0,
     backgroundColor: DS.background,
   },
   scroll: {
     flex: 1,
+    minHeight: 0,
     backgroundColor: DS.background,
   },
   content: {
