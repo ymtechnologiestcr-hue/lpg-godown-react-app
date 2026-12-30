@@ -540,6 +540,12 @@ export default function GodownStockScreen() {
                         {item.products ? (
                           <Text style={styles.defectiveProducts}>{item.products}</Text>
                         ) : null}
+                        {(item.customerName || item.consumerNumber) ? (
+                          <Text style={[styles.defectiveDesc, { marginTop: 2, fontWeight: '600' }]}>
+                            Customer: {item.customerName || '-'}
+                            {item.consumerNumber ? ` (${item.consumerNumber})` : ''}
+                          </Text>
+                        ) : null}
                       </View>
 
                       <View style={styles.defectiveQtyBox}>

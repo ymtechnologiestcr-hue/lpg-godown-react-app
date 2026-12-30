@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Modal, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import AppHeader from '../../components/common/AppHeader';
 import ScreenContainer from '../../components/common/ScreenContainer';
 import { DS, TYPO } from '../../constants/designSystem';
@@ -12,9 +12,19 @@ import { uploadSupportingDocument } from '../../services/purchaseService';
 
 type Expense = { id: string; category: string; description: string; amount: number; date: string; status: string };
 
+const EXPENSE_CATEGORIES = [
+  'Loading charge',
+  'Electricity',
+  'Driver bata(Other load)',
+  'Godown cleaning charge',
+  'Union charge',
+  'Other expense',
+] as const;
+
 export default function GodownExpensesScreen() {
   const { range } = useDateRange();
   const [category, setCategory] = useState('');
+  const [categoryModalVisible, setCategoryModalVisible] = useState(false);
   const [description, setDescription] = useState('');
   const [amount, setAmount] = useState('');
   const [bill, setBill] = useState('');
@@ -47,7 +57,7 @@ export default function GodownExpensesScreen() {
     setMessage('');
     setError('');
     if (!category.trim() || !/^\d+(\.\d{1,2})?$/.test(amount) || Number(amount) <= 0) {
-      setError('Enter an expense category and a positive amount in rupees.');
+      setError('Select an expense category and enter a positive amount in rupees.');
       return;
     }
     try {
@@ -79,7 +89,18 @@ export default function GodownExpensesScreen() {
         </View>
         <View style={styles.card}>
           <Text style={styles.label}>Category</Text>
-          <TextInput style={styles.input} editable={!saving} maxLength={100} value={category} onChangeText={setCategory} placeholder="e.g. Loading charges" />
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel="Select expense category"
+            disabled={saving}
+            onPress={() => setCategoryModalVisible(true)}
+            style={[styles.input, styles.dropdownTrigger]}
+          >
+            <Text style={{ color: category ? DS.textPrimary : DS.textTertiary, flex: 1 }}>
+              {category || 'Select expense category'}
+            </Text>
+            <Ionicons name="chevron-down" size={18} color={DS.textSecondary} />
+          </TouchableOpacity>
           <Text style={styles.label}>Amount (₹)</Text>
           <TextInput style={styles.input} editable={!saving} value={amount} onChangeText={setAmount} keyboardType="decimal-pad" placeholder="0.00" />
           <Text style={styles.label}>Description (optional)</Text>
@@ -118,6 +139,46 @@ export default function GodownExpensesScreen() {
           <TouchableOpacity disabled={page >= pages || loading} onPress={() => load(page + 1)}><Text style={styles.link}>Next</Text></TouchableOpacity>
         </View>}
       </View>
+      <Modal
+        visible={categoryModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setCategoryModalVisible(false)}
+      >
+        <TouchableOpacity
+          activeOpacity={1}
+          style={styles.modalBackdrop}
+          onPress={() => setCategoryModalVisible(false)}
+        >
+          <View style={styles.modalCard} onStartShouldSetResponder={() => true}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.label}>Select Category</Text>
+              <TouchableOpacity onPress={() => setCategoryModalVisible(false)}>
+                <Ionicons name="close" size={22} color={DS.textSecondary} />
+              </TouchableOpacity>
+            </View>
+            {EXPENSE_CATEGORIES.map((item) => {
+              const selected = category === item;
+              return (
+                <TouchableOpacity
+                  key={item}
+                  style={[styles.optionRow, selected && styles.optionRowSelected]}
+                  onPress={() => {
+                    setCategory(item);
+                    setError('');
+                    setCategoryModalVisible(false);
+                  }}
+                >
+                  <Text style={[styles.optionText, selected && { color: DS.primary, fontWeight: '700' }]}>
+                    {item}
+                  </Text>
+                  {selected && <Ionicons name="checkmark" size={18} color={DS.primary} />}
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        </TouchableOpacity>
+      </Modal>
     </ScreenContainer>
   );
 }
@@ -130,5 +191,12 @@ const styles = StyleSheet.create({
   label: { ...TYPO.s2, color: DS.textPrimary },
   link: { ...TYPO.s2, color: DS.primary },
   input: { color: DS.textPrimary, borderWidth: 1, borderColor: DS.border, borderRadius: 8, paddingHorizontal: 12, minHeight: 44 },
+  dropdownTrigger: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   submit: { borderRadius: 10, backgroundColor: DS.primary, alignItems: 'center', padding: 14 },
+  modalBackdrop: { flex: 1, backgroundColor: 'rgba(15, 23, 42, 0.45)', justifyContent: 'center', padding: 20 },
+  modalCard: { backgroundColor: DS.white, borderRadius: 14, padding: 14, gap: 6 },
+  modalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingBottom: 6, borderBottomWidth: 1, borderBottomColor: DS.border },
+  optionRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 12, paddingHorizontal: 10, borderRadius: 8 },
+  optionRowSelected: { backgroundColor: DS.primarySoft },
+  optionText: { color: DS.textPrimary, fontSize: 15 },
 });

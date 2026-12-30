@@ -148,7 +148,7 @@ export default function GodownNewDispatchScreen() {
     const product = allProducts.find(
       (item: any) => String(item.id) === String(productId)
     );
-    const maxAllowed = Number(product?.emptyAvailable || 0);
+    const maxAllowed = Number(product?.systemEmptyAvailable ?? product?.emptyAvailable ?? 0);
     const bounded = Math.min(Number(cleanValue || 0), maxAllowed);
 
     setQuantities((prev) => ({
@@ -389,7 +389,8 @@ export default function GodownNewDispatchScreen() {
               <QtyRow
                 key={item.id}
                 label={item.name}
-                maxEmpty={Number(item.emptyAvailable || 0)}
+                maxEmpty={Number(item.systemEmptyAvailable ?? item.emptyAvailable ?? 0)}
+                hintPrefix="Max (System)"
                 value={quantities[String(item.id)] && quantities[String(item.id)] !== '0' ? quantities[String(item.id)] : ''}
                 onChange={(value) => updateQuantity(item.id, value)}
               />
@@ -412,7 +413,8 @@ export default function GodownNewDispatchScreen() {
               <QtyRow
                 key={item.id}
                 label={item.name}
-                maxEmpty={Number(item.emptyAvailable || 0)}
+                maxEmpty={Number(item.systemEmptyAvailable ?? item.emptyAvailable ?? 0)}
+                hintPrefix="Max (System)"
                 value={quantities[String(item.id)] && quantities[String(item.id)] !== '0' ? quantities[String(item.id)] : ''}
                 onChange={(value) => updateQuantity(item.id, value)}
               />
@@ -507,17 +509,19 @@ function QtyRow({
   maxEmpty,
   value,
   onChange,
+  hintPrefix = 'Max',
 }: {
   label: string;
   maxEmpty: number;
   value: string;
   onChange: (value: string) => void;
+  hintPrefix?: string;
 }) {
   return (
     <View style={styles.qtyRow}>
       <View style={styles.qtyLabelWrap}>
         <Text style={styles.qtyLabel}>{label}</Text>
-        <Text style={styles.qtyHint}>Max: {maxEmpty}</Text>
+        <Text style={styles.qtyHint}>{hintPrefix}: {maxEmpty}</Text>
       </View>
 
       <TextInput

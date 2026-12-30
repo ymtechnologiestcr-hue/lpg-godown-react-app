@@ -38,6 +38,9 @@ type TodayData = {
     collected: number;
     returned: number;
     inHand: number;
+    carriedForward?: number;
+    todayCollected?: number;
+    todayReturned?: number;
   };
   collectedFrom: {
     id: number;
@@ -387,6 +390,12 @@ export default function EmptyCylindersScreen() {
                 );
               })()}
             </View>
+
+            {Number(todayData?.summary?.carriedForward || 0) > 0 && (
+              <Text style={{ fontSize: 12, color: DS.textSecondary, marginTop: -8, marginBottom: 14, textAlign: 'center' }}>
+                Carried forward: {todayData?.summary?.carriedForward} · Today: +{todayData?.summary?.todayCollected ?? 0} collected, {todayData?.summary?.todayReturned ?? 0} returned
+              </Text>
+            )}
 
             <Text style={styles.sectionTitle}>Collected From</Text>
 

@@ -200,6 +200,9 @@ export default function DeliveriesScreen() {
   const [driverComplaints, setDriverComplaints] = useState<any[]>([]);
   const [complaintsLoading, setComplaintsLoading] = useState(false);
   const [acceptingComplaintId, setAcceptingComplaintId] = useState<number | null>(null);
+  const [rejectComplaintTarget, setRejectComplaintTarget] = useState<any | null>(null);
+  const [rejectReason, setRejectReason] = useState("");
+  const [rejectingComplaintId, setRejectingComplaintId] = useState<number | null>(null);
   const [activeComplaint, setActiveComplaint] = useState<any | null>(null);
 
   const [confirmVisible, setConfirmVisible] = useState(false);
@@ -955,6 +958,29 @@ export default function DeliveriesScreen() {
     }
   };
 
+  const handleOpenRejectComplaint = (complaint: any) => {
+    setRejectComplaintTarget(complaint);
+    setRejectReason("");
+  };
+
+  const handleConfirmRejectComplaint = async () => {
+    if (!rejectComplaintTarget) return;
+    try {
+      setRejectingComplaintId(rejectComplaintTarget.id);
+      await api.put(`/drivers/complaints/${rejectComplaintTarget.id}/reject`, {
+        reason: rejectReason.trim() || undefined,
+      });
+      setRejectComplaintTarget(null);
+      setRejectReason("");
+      await fetchDriverComplaints();
+      Alert.alert("Rejected", "Complaint rejected and sent back to support.");
+    } catch (err: any) {
+      Alert.alert("Error", err?.response?.data?.message || "Failed to reject complaint.");
+    } finally {
+      setRejectingComplaintId(null);
+    }
+  };
+
   const handleStartComplaintSupply = async (complaint: any) => {
     setActiveComplaint(complaint);
     setFoundCustomer({
@@ -977,12 +1003,15 @@ export default function DeliveriesScreen() {
     const isNewCustomer =
       foundCustomer?.canReturnCylinder === false ||
       foundCustomer?.customerType === "NEW";
+    const isLeakageSupply =
+      Boolean(activeComplaint) &&
+      String(activeComplaint.issueType || "").trim().toUpperCase() === "LEAKAGE";
     setSelectedBatch(batch);
     setSaleQty(1);
     setSaleAmount(activeComplaint ? "0" : String(batch.productPrice || 0));
     setTransportCash(false);
     setTransportationCharge("");
-    setEmptyCylinderQty(isNewCustomer ? 0 : 1);
+    setEmptyCylinderQty(isNewCustomer || isLeakageSupply ? 0 : 1);
     setPendingCreateSaleOpen(true);
     setBatchModalVisible(false);
   };
@@ -1257,14 +1286,20 @@ export default function DeliveriesScreen() {
       const isNewCustomer =
         foundCustomer.canReturnCylinder === false ||
         foundCustomer.customerType === "NEW";
+      const isComplaintSupply = Boolean(activeComplaint);
+      const isLeakageComplaintSupply =
+        isComplaintSupply &&
+        String(activeComplaint.issueType || "").trim().toUpperCase() === "LEAKAGE";
       const orderedQty =
         selectedBatch.productType === "COMMERCIAL" || isNewCustomer ? saleQty : 1;
       const isDomestic = selectedBatch.productType !== "COMMERCIAL";
-      const effectiveEmptyQty = isNewCustomer ? 0 : Number(emptyCylinderQty || 0);
+      const effectiveEmptyQty =
+        isNewCustomer || isLeakageComplaintSupply ? 0 : Number(emptyCylinderQty || 0);
 
       // Empty cylinders must match the delivered quantity only for existing DOMESTIC customers.
-      // For NEW customers (first purchase) no empty cylinder is returned; for COMMERCIAL it can differ.
-      if (!isNewCustomer && isDomestic && effectiveEmptyQty !== orderedQty) {
+      // For NEW customers (first purchase) and LEAKAGE complaint replacements, no empty cylinder is returned;
+      // for COMMERCIAL it can differ.
+      if (!isNewCustomer && !isLeakageComplaintSupply && isDomestic && effectiveEmptyQty !== orderedQty) {
         Alert.alert(
           "Empty Cylinders Mismatch",
           `You are delivering ${orderedQty} cylinder${orderedQty !== 1 ? "s" : ""} but collecting ${effectiveEmptyQty} empty cylinder${effectiveEmptyQty !== 1 ? "s" : ""}. Please collect exactly ${orderedQty} empty cylinder${orderedQty !== 1 ? "s" : ""}.`,
@@ -1282,7 +1317,6 @@ export default function DeliveriesScreen() {
       const emptyCylinderStatus =
         effectiveEmptyQty > 0 ? "DELIVERED" : "PENDING";
 
-      const isComplaintSupply = Boolean(activeComplaint);
       const unitPrice = Number(selectedBatch.productPrice || 0);
       const baseAmount = isComplaintSupply
         ? 0
@@ -1320,13 +1354,13 @@ export default function DeliveriesScreen() {
         delivered_qty: orderedQty,
         empty_cylinder_qty: effectiveEmptyQty,
         empty_cylinder_status: emptyCylinderStatus,
-        defective_qty: 0,
+        defective_qty: isLeakageComplaintSupply ? orderedQty : 0,
 
         allocation_sale_id: selectedBatch.allocationSaleId,
         allocation_sales_item_id: selectedBatch.allocationSalesItemId,
         batch_no: selectedBatch.batchNo,
 
-        otp,
+        otp: isLeakageComplaintSupply ? "" : otp,
       };
 
       const isLowNetwork = !isOnline || isSlowNetwork;
@@ -1468,6 +1502,7 @@ export default function DeliveriesScreen() {
         });
       }
 
+      const wasLeakageSupply = isLeakageComplaintSupply;
       setCreateSaleVisible(false);
       if (activeComplaint) {
         setActiveComplaint(null);
@@ -1476,7 +1511,12 @@ export default function DeliveriesScreen() {
       setFoundCustomer(null);
       resetCreateSaleForm();
       setCreateSaleLoading(false);
-      Alert.alert("Success", "Sale created successfully");
+      Alert.alert(
+        "Success",
+        wasLeakageSupply
+          ? "Leakage replacement verified and sent to godown for defective approval"
+          : "Sale created successfully",
+      );
       fetchDeliveries(true).catch((e) => console.warn("Background fetchDeliveries error:", e));
     } catch (err: any) {
       console.warn(
@@ -1497,13 +1537,18 @@ export default function DeliveriesScreen() {
           const isNewCustomerFallback =
             foundCustomer.canReturnCylinder === false ||
             foundCustomer.customerType === "NEW";
+          const isComplaintFallback = Boolean(activeComplaint);
+          const isLeakageFallback =
+            isComplaintFallback &&
+            String(activeComplaint.issueType || "").trim().toUpperCase() === "LEAKAGE";
           const orderedQty =
             selectedBatch.productType === "COMMERCIAL" || isNewCustomerFallback
               ? saleQty
               : 1;
-          const fallbackEmptyQty = isNewCustomerFallback
-            ? 0
-            : Number(emptyCylinderQty || 0);
+          const fallbackEmptyQty =
+            isNewCustomerFallback || isLeakageFallback
+              ? 0
+              : Number(emptyCylinderQty || 0);
           const unitPrice = Number(selectedBatch.productPrice || 0);
           const baseAmount = activeComplaint
             ? 0
@@ -1533,6 +1578,9 @@ export default function DeliveriesScreen() {
               booking_number: foundCustomer.bookingNumber || undefined,
               consumer_number: foundCustomer.consumerNumber || undefined,
               consumer_id: foundCustomer.consumerId || undefined,
+              ...(isComplaintFallback
+                ? { complaint_id: activeComplaint.id, is_complaint_replacement: true }
+                : {}),
               cylinder_type: selectedBatch.productType,
               product_id: selectedBatch.productId,
               quantity: orderedQty,
@@ -1544,11 +1592,11 @@ export default function DeliveriesScreen() {
               delivered_qty: orderedQty,
               empty_cylinder_qty: fallbackEmptyQty,
               empty_cylinder_status: fallbackEmptyQty > 0 ? "DELIVERED" : "PENDING",
-              defective_qty: 0,
+              defective_qty: isLeakageFallback ? orderedQty : 0,
               allocation_sale_id: selectedBatch.allocationSaleId,
               allocation_sales_item_id: selectedBatch.allocationSalesItemId,
               batch_no: selectedBatch.batchNo,
-              otp,
+              otp: isLeakageFallback ? "" : otp,
             },
             metadata: {
               title: `Spot Sale: ${foundCustomer.name}`,
@@ -1944,13 +1992,17 @@ export default function DeliveriesScreen() {
                                 ? "#DCFCE7"
                                 : c.status === "IN_PROGRESS"
                                   ? "#DBEAFE"
-                                  : "#FEF3C7",
+                                  : c.status === "REJECTED"
+                                    ? "#FEE2E2"
+                                    : "#FEF3C7",
                             color:
                               c.status === "RESOLVED"
                                 ? "#166534"
                                 : c.status === "IN_PROGRESS"
                                   ? "#1E40AF"
-                                  : "#92400E",
+                                  : c.status === "REJECTED"
+                                    ? "#991B1B"
+                                    : "#92400E",
                           }}
                         >
                           {c.status}
@@ -1973,21 +2025,40 @@ export default function DeliveriesScreen() {
                         </Text>
                       ) : null}
                       {c.status === "OPEN" ? (
-                        <TouchableOpacity
-                          style={{
-                            marginTop: 10,
-                            backgroundColor: DS.primary,
-                            paddingVertical: 10,
-                            borderRadius: 8,
-                            alignItems: "center",
-                          }}
-                          disabled={acceptingComplaintId === c.id}
-                          onPress={() => handleAcceptComplaint(c)}
-                        >
-                          <Text style={{ color: DS.white, fontWeight: "700", fontSize: 13 }}>
-                            {acceptingComplaintId === c.id ? "Accepting..." : "Accept Complaint"}
-                          </Text>
-                        </TouchableOpacity>
+                        <View style={{ flexDirection: "row", gap: 8, marginTop: 10 }}>
+                          <TouchableOpacity
+                            style={{
+                              flex: 1,
+                              backgroundColor: DS.primary,
+                              paddingVertical: 10,
+                              borderRadius: 8,
+                              alignItems: "center",
+                            }}
+                            disabled={acceptingComplaintId === c.id || rejectingComplaintId === c.id}
+                            onPress={() => handleAcceptComplaint(c)}
+                          >
+                            <Text style={{ color: DS.white, fontWeight: "700", fontSize: 13 }}>
+                              {acceptingComplaintId === c.id ? "Accepting..." : "Accept Complaint"}
+                            </Text>
+                          </TouchableOpacity>
+                          <TouchableOpacity
+                            style={{
+                              paddingHorizontal: 18,
+                              backgroundColor: "#FEE2E2",
+                              borderWidth: 1,
+                              borderColor: "#FCA5A5",
+                              paddingVertical: 10,
+                              borderRadius: 8,
+                              alignItems: "center",
+                            }}
+                            disabled={acceptingComplaintId === c.id || rejectingComplaintId === c.id}
+                            onPress={() => handleOpenRejectComplaint(c)}
+                          >
+                            <Text style={{ color: "#991B1B", fontWeight: "700", fontSize: 13 }}>
+                              Reject
+                            </Text>
+                          </TouchableOpacity>
+                        </View>
                       ) : c.status === "IN_PROGRESS" ? (
                         <TouchableOpacity
                           style={{
@@ -2140,6 +2211,10 @@ export default function DeliveriesScreen() {
         otp={otp}
         loading={createSaleLoading}
         isComplaintReplacement={Boolean(activeComplaint)}
+        isLeakageComplaint={
+          Boolean(activeComplaint) &&
+          String(activeComplaint.issueType || "").trim().toUpperCase() === "LEAKAGE"
+        }
         onClose={() => {
           setCreateSaleVisible(false);
           setActiveComplaint(null);
@@ -2166,6 +2241,87 @@ export default function DeliveriesScreen() {
         onSubmit={() => handleCreateSaleFromCustomer(false)}
         onSkip={() => handleCreateSaleFromCustomer(true)}
       />
+
+      <Modal
+        visible={Boolean(rejectComplaintTarget)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => {
+          if (!rejectingComplaintId) setRejectComplaintTarget(null);
+        }}
+      >
+        <View
+          style={{
+            flex: 1,
+            backgroundColor: "rgba(15, 23, 42, 0.5)",
+            justifyContent: "center",
+            padding: 20,
+          }}
+        >
+          <View
+            style={{
+              backgroundColor: DS.white,
+              borderRadius: 14,
+              padding: 18,
+              gap: 12,
+            }}
+          >
+            <Text style={{ fontSize: 17, fontWeight: "700", color: DS.textPrimary }}>
+              Reject Complaint
+            </Text>
+            <Text style={{ fontSize: 13, color: DS.textSecondary }}>
+              {rejectComplaintTarget?.customerName || "Customer"} —{" "}
+              {rejectComplaintTarget?.issueType || "Complaint"}
+            </Text>
+            <TextInput
+              value={rejectReason}
+              onChangeText={setRejectReason}
+              placeholder="Reason for rejecting (optional)"
+              placeholderTextColor={DS.textTertiary}
+              multiline
+              style={{
+                borderWidth: 1,
+                borderColor: DS.border,
+                borderRadius: 8,
+                paddingHorizontal: 12,
+                paddingVertical: 10,
+                minHeight: 74,
+                textAlignVertical: "top",
+                color: DS.textPrimary,
+              }}
+            />
+            <View style={{ flexDirection: "row", gap: 10, justifyContent: "flex-end" }}>
+              <TouchableOpacity
+                disabled={Boolean(rejectingComplaintId)}
+                onPress={() => setRejectComplaintTarget(null)}
+                style={{
+                  paddingHorizontal: 16,
+                  paddingVertical: 10,
+                  borderRadius: 8,
+                  borderWidth: 1,
+                  borderColor: DS.border,
+                }}
+              >
+                <Text style={{ color: DS.textSecondary, fontWeight: "600" }}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                disabled={Boolean(rejectingComplaintId)}
+                onPress={handleConfirmRejectComplaint}
+                style={{
+                  paddingHorizontal: 16,
+                  paddingVertical: 10,
+                  borderRadius: 8,
+                  backgroundColor: "#DC2626",
+                }}
+              >
+                <Text style={{ color: DS.white, fontWeight: "700" }}>
+                  {rejectingComplaintId ? "Rejecting..." : "Confirm Reject"}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -2633,70 +2789,6 @@ function BatchSelectionModal({
             ) : null}
           </View>
 
-          {/* Sale / Return toggle */}
-          <View style={styles.txnToggleWrap}>
-            <TouchableOpacity
-              style={[
-                styles.txnToggleTab,
-                !isReturn && styles.txnToggleTabActive,
-              ]}
-              onPress={() => onTransactionTypeChange("SALE")}
-            >
-              <Ionicons
-                name="cart-outline"
-                size={18}
-                color={!isReturn ? DS.white : DS.textSecondary}
-              />
-              <Text
-                style={[
-                  styles.txnToggleText,
-                  !isReturn && styles.txnToggleTextActive,
-                ]}
-              >
-                Sale
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[
-                styles.txnToggleTab,
-                isReturn && styles.txnToggleTabActive,
-                (customer?.canReturnCylinder === false ||
-                  customer?.customerType === "NEW") &&
-                  styles.txnToggleTabDisabled,
-              ]}
-              disabled={
-                customer?.canReturnCylinder === false ||
-                customer?.customerType === "NEW"
-              }
-              onPress={() => onTransactionTypeChange("RETURN")}
-            >
-              <Ionicons
-                name="arrow-undo-outline"
-                size={18}
-                color={
-                  customer?.canReturnCylinder === false ||
-                  customer?.customerType === "NEW"
-                    ? DS.textTertiary
-                    : isReturn
-                      ? DS.white
-                      : DS.textSecondary
-                }
-              />
-              <Text
-                style={[
-                  styles.txnToggleText,
-                  isReturn && styles.txnToggleTextActive,
-                  (customer?.canReturnCylinder === false ||
-                    customer?.customerType === "NEW") &&
-                    styles.txnToggleTextDisabled,
-                ]}
-              >
-                Return
-              </Text>
-            </TouchableOpacity>
-          </View>
-
           {(customer?.canReturnCylinder === false ||
             customer?.customerType === "NEW") && (
             <View style={styles.newCustomerNoticeBox}>
@@ -2711,12 +2803,7 @@ function BatchSelectionModal({
             </View>
           )}
 
-          {isReturn &&
-          customer?.canReturnCylinder !== false &&
-          customer?.customerType !== "NEW" ? (
-            <ReturnForm ret={ret} />
-          ) : (
-            <>
+          <>
               <Text style={styles.batchSubtitle}>
                 Choose a batch to allocate for this delivery.
               </Text>
@@ -2785,8 +2872,7 @@ function BatchSelectionModal({
                   )}
                 </ScrollView>
               )}
-            </>
-          )}
+          </>
         </View>
       </SafeAreaView>
     </Modal>
@@ -3013,6 +3099,7 @@ function ConfirmNewSaleModal({
   otp,
   loading,
   isComplaintReplacement = false,
+  isLeakageComplaint = false,
   onClose,
   onPaymentMethodChange,
   onAmountChange,
@@ -3038,6 +3125,7 @@ function ConfirmNewSaleModal({
   otp: string;
   loading: boolean;
   isComplaintReplacement?: boolean;
+  isLeakageComplaint?: boolean;
   onClose: () => void;
   onPaymentMethodChange: (value: "CASH" | "UPI" | "ONLINE" | "CREDIT") => void;
   onAmountChange: (value: string) => void;
@@ -3053,6 +3141,7 @@ function ConfirmNewSaleModal({
   const isDomesticBatch = batch?.productType !== "COMMERCIAL";
   const isNewCustomer =
     customer?.canReturnCylinder === false || customer?.customerType === "NEW";
+  const isLeakageReplacement = Boolean(isComplaintReplacement && isLeakageComplaint);
   const canAdjustQty = batch?.productType === "COMMERCIAL" || isNewCustomer;
   const orderedQty = canAdjustQty ? saleQty : 1;
   const baseAmount = isComplaintReplacement
@@ -3064,9 +3153,9 @@ function ConfirmNewSaleModal({
   const transportationTaxRate = batch?.productType === "COMMERCIAL" ? 0.18 : 0.05;
   const transportationChargeTax = Math.round(chargeAmount * transportationTaxRate * 100) / 100;
   const totalAmount = baseAmount + chargeAmount + transportationChargeTax;
-  // Equality with the sold quantity is enforced only for existing DOMESTIC deliveries.
+  // Equality with the sold quantity is enforced only for existing DOMESTIC deliveries (not leakage replacements).
   const emptyMismatch =
-    !isNewCustomer && isDomesticBatch && emptyCylinderQty !== orderedQty;
+    !isLeakageReplacement && !isNewCustomer && isDomesticBatch && emptyCylinderQty !== orderedQty;
 
   return (
     <Modal
@@ -3162,20 +3251,31 @@ function ConfirmNewSaleModal({
                 </Text>
               </View>
 
-              <Text style={styles.inputLabel}>Customer DAC Code (6-digit)</Text>
-              <Text style={styles.otpHelp}>
-                Ask the customer for the DAC Code.
-              </Text>
-              <TextInput
-                style={styles.otpInput}
-                keyboardType="number-pad"
-                maxLength={6}
-                value={otp}
-                onChangeText={onOtpChange}
-                placeholder="Enter 6-digit DAC"
-                placeholderTextColor={DS.textTertiary}
-                accessibilityLabel="Customer DAC code, 6 digits"
-              />
+              {isLeakageReplacement ? (
+                <View style={{ backgroundColor: "#FEF3C7", borderColor: "#FCD34D", borderWidth: 1, borderRadius: 10, padding: 10, marginBottom: 12, flexDirection: "row", alignItems: "center", gap: 8 }}>
+                  <Ionicons name="shield-checkmark-outline" size={18} color="#92400E" />
+                  <Text style={{ flex: 1, fontSize: 12, fontWeight: "600", color: "#92400E" }}>
+                    DAC code is not required for leakage complaint replacements.
+                  </Text>
+                </View>
+              ) : (
+                <>
+                  <Text style={styles.inputLabel}>Customer DAC Code (6-digit)</Text>
+                  <Text style={styles.otpHelp}>
+                    Ask the customer for the DAC Code.
+                  </Text>
+                  <TextInput
+                    style={styles.otpInput}
+                    keyboardType="number-pad"
+                    maxLength={6}
+                    value={otp}
+                    onChangeText={onOtpChange}
+                    placeholder="Enter 6-digit DAC"
+                    placeholderTextColor={DS.textTertiary}
+                    accessibilityLabel="Customer DAC code, 6 digits"
+                  />
+                </>
+              )}
 
               <Text style={styles.inputLabel}>Payment Method</Text>
 
@@ -3319,6 +3419,24 @@ function ConfirmNewSaleModal({
                     New customer — first cylinder purchase. No empty cylinder return is collected.
                   </Text>
                 </View>
+              ) : isLeakageReplacement ? (
+                <>
+                  <Text style={styles.inputLabel}>Empty Cylinders Collected</Text>
+                  <View style={[styles.emptyCounterRow, { opacity: 0.5 }]}>
+                    <View style={styles.emptyCounterButton}>
+                      <Text style={styles.emptyCounterText}>-</Text>
+                    </View>
+                    <View style={styles.emptyCounterValueBox}>
+                      <Text style={styles.emptyCounterValue}>0</Text>
+                    </View>
+                    <View style={styles.emptyCounterButton}>
+                      <Text style={styles.emptyCounterText}>+</Text>
+                    </View>
+                  </View>
+                  <Text style={styles.otpHelp}>
+                    Disabled for leakage replacement — defective cylinder will be sent to godown for approval.
+                  </Text>
+                </>
               ) : (
                 <>
                   <Text style={styles.inputLabel}>Empty Cylinders Collected</Text>
@@ -3370,43 +3488,70 @@ function ConfirmNewSaleModal({
                 </>
               )}
 
-              <View style={styles.actionRow}>
-                <TouchableOpacity
-                  style={[
-                    styles.skipAndSaveButton,
-                    loading && styles.verifyButtonDisabled,
-                  ]}
-                  disabled={loading}
-                  onPress={onSkip}
-                >
-                  <Text style={styles.skipAndSaveText}>Skip & Save</Text>
-                </TouchableOpacity>
+              {isLeakageReplacement ? (
+                <View style={styles.actionRow}>
+                  <TouchableOpacity
+                    style={[
+                      styles.verifyButton,
+                      { flex: 1 },
+                      (!batch || loading) && styles.verifyButtonDisabled,
+                    ]}
+                    disabled={!batch || loading}
+                    onPress={onSkip}
+                  >
+                    {loading ? (
+                      <ActivityIndicator color={DS.white} />
+                    ) : (
+                      <>
+                        <Ionicons
+                          name="checkmark-circle-outline"
+                          size={20}
+                          color={DS.white}
+                        />
+                        <Text style={styles.verifyButtonText}>Verify</Text>
+                      </>
+                    )}
+                  </TouchableOpacity>
+                </View>
+              ) : (
+                <View style={styles.actionRow}>
+                  <TouchableOpacity
+                    style={[
+                      styles.skipAndSaveButton,
+                      loading && styles.verifyButtonDisabled,
+                    ]}
+                    disabled={loading}
+                    onPress={onSkip}
+                  >
+                    <Text style={styles.skipAndSaveText}>Skip & Save</Text>
+                  </TouchableOpacity>
 
-                <TouchableOpacity
-                  style={[
-                    styles.verifyButtonHalf,
-                    (otp.length !== 6 || !batch || loading || emptyMismatch) &&
-                      styles.verifyButtonDisabled,
-                  ]}
-                  disabled={
-                    otp.length !== 6 || !batch || loading || emptyMismatch
-                  }
-                  onPress={onSubmit}
-                >
-                  {loading ? (
-                    <ActivityIndicator color={DS.white} />
-                  ) : (
-                    <>
-                      <Ionicons
-                        name="checkmark-circle-outline"
-                        size={20}
-                        color={DS.white}
-                      />
-                      <Text style={styles.verifyButtonText}>Verify</Text>
-                    </>
-                  )}
-                </TouchableOpacity>
-              </View>
+                  <TouchableOpacity
+                    style={[
+                      styles.verifyButtonHalf,
+                      (otp.length !== 6 || !batch || loading || emptyMismatch) &&
+                        styles.verifyButtonDisabled,
+                    ]}
+                    disabled={
+                      otp.length !== 6 || !batch || loading || emptyMismatch
+                    }
+                    onPress={onSubmit}
+                  >
+                    {loading ? (
+                      <ActivityIndicator color={DS.white} />
+                    ) : (
+                      <>
+                        <Ionicons
+                          name="checkmark-circle-outline"
+                          size={20}
+                          color={DS.white}
+                        />
+                        <Text style={styles.verifyButtonText}>Verify</Text>
+                      </>
+                    )}
+                  </TouchableOpacity>
+                </View>
+              )}
             </ScrollView>
           </View>
         </KeyboardAvoidingView>

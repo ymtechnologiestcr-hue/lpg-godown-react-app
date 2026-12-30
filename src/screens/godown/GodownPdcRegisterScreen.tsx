@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { ActivityIndicator, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Alert, Text, TouchableOpacity, View } from 'react-native';
 import AppHeader from '../../components/common/AppHeader';
 import ScreenContainer from '../../components/common/ScreenContainer';
 import {
@@ -13,10 +13,14 @@ import {
   createPdcEntry, getCylinderProducts, getDriverLists, getGodownVehicles, getPdcRegister,
   type GodownVehicle, type PdcEntry,
 } from '../../services/godownService';
+import { exportRegisterCsv } from '../../utils/registerExport';
 
 type Option = { id: number; name: string; vehicle?: string };
 type Trip = Record<string, string>;
-type SavedTrip = { id: number; checkDate: string; vehicleNumber: string; driverName: string; categoryName: string; cylinderCount: number };
+type SavedTrip = {
+  id: number; checkDate: string; vehicleNumber: string; driverName: string; categoryName: string; cylinderCount: number;
+  [key: string]: unknown;
+};
 const newTrip = (index: number): Trip => ({ tripNo: (['I', 'II', 'III', 'IV'][index] || index + 1) + ' trip' });
 
 export default function GodownPdcRegisterScreen() {
@@ -35,6 +39,7 @@ export default function GodownPdcRegisterScreen() {
   const [trips, setTrips] = useState<Trip[]>([newTrip(0)]);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [error, setError] = useState('');
   const [loadError, setLoadError] = useState('');
 
@@ -99,14 +104,69 @@ export default function GodownPdcRegisterScreen() {
   }
 
   const groups = groupEntries(entries, r => JSON.stringify([r.checkDate, r.vehicleNumber, r.driverName, r.categoryName]));
+
+  const handleDownload = async () => {
+    if (!entries.length || exporting) return;
+    setExporting(true);
+    try {
+      const headers = [
+        'Check Date', 'Vehicle No.', 'Deliveryman Name', 'Category',
+        'Trip No', 'No of cylinders', 'Weight check', 'Seal ok',
+        'Bung leak', 'Body leak', 'ST Due', 'Signature of Deliveryman', 'Remarks',
+      ];
+      const rows = [...entries]
+        .sort((a, b) => a.checkDate.localeCompare(b.checkDate) || a.id - b.id)
+        .map((r) => [
+          r.checkDate, r.vehicleNumber, r.driverName, r.categoryName,
+          r.tripNo as string, r.cylinderCount, r.weightCheck as string, r.sealOk as string,
+          r.bungLeak as string, r.bodyLeak as string, r.stDue as string,
+          r.signature as string, r.remarks as string,
+        ]);
+      const res = await exportRegisterCsv(
+        `pdc_register_${range.startDate}_to_${range.endDate}.csv`,
+        headers,
+        rows
+      );
+      if (res.ok && res.method === 'saf') {
+        Alert.alert('Downloaded', 'PDC Register CSV saved successfully.');
+      } else if (!res.ok && !res.cancelled) {
+        Alert.alert('Download Failed', res.error || 'Could not export PDC Register.');
+      }
+    } finally {
+      setExporting(false);
+    }
+  };
+
   return (
     <ScreenContainer refreshing={loading} onRefresh={load} keyboardDismissMode="on-drag">
       <AppHeader />
       <View style={sheet.page}>
         <RegisterTitle title="PRE DELIVERY CHECK REGISTER" />
-        <View style={sheet.line}>
-          <Choice selected={!report} onPress={() => { setReport(false); setSavedDate(''); }}>New check</Choice>
-          <Choice selected={report} onPress={() => setReport(true)}>Report ({entries.length})</Choice>
+        <View style={[sheet.line, { justifyContent: 'space-between' }]}>
+          <View style={sheet.line}>
+            <Choice selected={!report} onPress={() => { setReport(false); setSavedDate(''); }}>New check</Choice>
+            <Choice selected={report} onPress={() => setReport(true)}>Report ({entries.length})</Choice>
+          </View>
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel="Download PDC Register"
+            disabled={!entries.length || exporting}
+            onPress={handleDownload}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 6,
+              paddingHorizontal: 12,
+              minHeight: 38,
+              borderRadius: 8,
+              backgroundColor: !entries.length || exporting ? DS.border : DS.primary,
+            }}
+          >
+            <Ionicons name="download-outline" size={16} color={DS.white} />
+            <Text style={[sheet.label, { color: DS.white }]}>
+              {exporting ? 'Exporting…' : 'Download'}
+            </Text>
+          </TouchableOpacity>
         </View>
         {report && !!savedDate && (
           <Text style={[sheet.hint, { color: DS.green }]} accessibilityLiveRegion="polite">
