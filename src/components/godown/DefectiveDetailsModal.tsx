@@ -1,16 +1,18 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  KeyboardAvoidingView,
+  Keyboard,
   Modal,
   Platform,
   ScrollView,
+  StatusBar,
   StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
+  useWindowDimensions,
   View,
 } from 'react-native';
 
@@ -49,6 +51,50 @@ export default function DefectiveDetailsModal({
   const [serialNumber, setSerialNumber] = useState('');
   const [netWeight, setNetWeight] = useState('');
   const [notes, setNotes] = useState('');
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+  const { height: windowHeight } = useWindowDimensions();
+  const scrollRef = useRef<ScrollView>(null);
+  const fieldOffsetsRef = useRef<Record<string, number>>({});
+  const focusedFieldRef = useRef<string | null>(null);
+  const scrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const scrollToField = (key: string) => {
+    focusedFieldRef.current = key;
+    if (scrollTimerRef.current) clearTimeout(scrollTimerRef.current);
+    scrollTimerRef.current = setTimeout(() => {
+      const y = fieldOffsetsRef.current[key];
+      if (typeof y === 'number') {
+        scrollRef.current?.scrollTo({ y: Math.max(0, y - 12), animated: true });
+      }
+    }, 120);
+  };
+
+  useEffect(() => {
+    if (!visible) {
+      setKeyboardHeight(0);
+      focusedFieldRef.current = null;
+      return;
+    }
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const showSub = Keyboard.addListener(showEvent, (event) => {
+      setKeyboardHeight(event.endCoordinates?.height ?? 0);
+      if (focusedFieldRef.current) {
+        scrollToField(focusedFieldRef.current);
+      }
+    });
+    const hideSub = Keyboard.addListener(hideEvent, () => {
+      setKeyboardHeight(0);
+    });
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+      if (scrollTimerRef.current) {
+        clearTimeout(scrollTimerRef.current);
+        scrollTimerRef.current = null;
+      }
+    };
+  }, [visible]);
 
   useEffect(() => {
     if (!visible) return;
@@ -112,24 +158,45 @@ export default function DefectiveDetailsModal({
     });
   };
 
+  const isKeyboardOpen = keyboardHeight > 0;
+  const topSafeGap = Platform.OS === 'ios' ? 48 : (StatusBar.currentHeight ?? 28) + 8;
+  const sheetMaxHeight = isKeyboardOpen
+    ? Math.max(220, windowHeight - keyboardHeight - topSafeGap)
+    : Math.round(windowHeight * 0.88);
+
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={styles.backdrop}
-      >
-        <View style={styles.sheet}>
-          <View style={styles.header}>
+      <View style={styles.backdrop}>
+        <View
+          style={[
+            styles.sheet,
+            {
+              maxHeight: sheetMaxHeight,
+              marginBottom: keyboardHeight,
+            },
+          ]}
+        >
+          <View style={[styles.header, isKeyboardOpen && styles.headerCompact]}>
             <View style={{ flex: 1 }}>
               <Text style={styles.title}>{title}</Text>
-              <Text style={styles.subtitle}>{subtitle}</Text>
+              {!isKeyboardOpen && <Text style={styles.subtitle}>{subtitle}</Text>}
             </View>
             <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
               <Ionicons name="close" size={20} color={DS.textSecondary} />
             </TouchableOpacity>
           </View>
 
-          <ScrollView style={styles.body} keyboardShouldPersistTaps="handled">
+          <ScrollView
+            ref={scrollRef}
+            style={styles.body}
+            contentContainerStyle={[
+              styles.bodyContent,
+              isKeyboardOpen && styles.bodyContentKeyboard,
+            ]}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+            showsVerticalScrollIndicator
+          >
             <Text style={styles.label}>TYPE OF DAMAGE / LEAKAGE *</Text>
             {loadingTypes ? (
               <ActivityIndicator color={DS.primary} style={{ marginVertical: 10 }} />
@@ -152,13 +219,19 @@ export default function DefectiveDetailsModal({
               </View>
             )}
 
-            <View style={styles.addRow}>
+            <View
+              style={styles.addRow}
+              onLayout={(e) => {
+                fieldOffsetsRef.current.addType = e.nativeEvent.layout.y;
+              }}
+            >
               <TextInput
                 style={[styles.input, { flex: 1, marginBottom: 0 }]}
                 placeholder="Add new leakage / damage type..."
                 placeholderTextColor={DS.textTertiary}
                 value={newTypeName}
                 onChangeText={setNewTypeName}
+                onFocus={() => scrollToField('addType')}
               />
               <TouchableOpacity
                 style={[styles.addBtn, (!newTypeName.trim() || addingType) && styles.btnDisabled]}
@@ -169,42 +242,71 @@ export default function DefectiveDetailsModal({
               </TouchableOpacity>
             </View>
 
-            <Text style={styles.label}>SERIAL NUMBER</Text>
-            <TextInput
-              style={styles.input}
-              placeholder="Enter cylinder serial number"
-              placeholderTextColor={DS.textTertiary}
-              value={serialNumber}
-              onChangeText={setSerialNumber}
-            />
+            <View
+              onLayout={(e) => {
+                fieldOffsetsRef.current.serial = e.nativeEvent.layout.y;
+              }}
+            >
+              <Text style={styles.label}>SERIAL NUMBER</Text>
+              <TextInput
+                style={styles.input}
+                placeholder="Enter cylinder serial number"
+                placeholderTextColor={DS.textTertiary}
+                value={serialNumber}
+                onChangeText={setSerialNumber}
+                onFocus={() => scrollToField('serial')}
+              />
+            </View>
 
-            <Text style={styles.label}>NET WEIGHT (KG)</Text>
-            <TextInput
-              style={styles.input}
-              placeholder="e.g. 13.8"
-              placeholderTextColor={DS.textTertiary}
-              keyboardType="decimal-pad"
-              value={netWeight}
-              onChangeText={setNetWeight}
-            />
+            <View
+              onLayout={(e) => {
+                fieldOffsetsRef.current.weight = e.nativeEvent.layout.y;
+              }}
+            >
+              <Text style={styles.label}>NET WEIGHT (KG)</Text>
+              <TextInput
+                style={styles.input}
+                placeholder="e.g. 13.8"
+                placeholderTextColor={DS.textTertiary}
+                keyboardType="decimal-pad"
+                value={netWeight}
+                onChangeText={setNetWeight}
+                onFocus={() => scrollToField('weight')}
+              />
+            </View>
 
-            <Text style={styles.label}>NOTES (OPTIONAL)</Text>
-            <TextInput
-              style={[styles.input, styles.textArea]}
-              placeholder="Inspection remarks..."
-              placeholderTextColor={DS.textTertiary}
-              value={notes}
-              onChangeText={setNotes}
-              multiline
-            />
+            <View
+              onLayout={(e) => {
+                fieldOffsetsRef.current.notes = e.nativeEvent.layout.y;
+              }}
+            >
+              <Text style={styles.label}>NOTES (OPTIONAL)</Text>
+              <TextInput
+                style={[styles.input, styles.textArea]}
+                placeholder="Inspection remarks..."
+                placeholderTextColor={DS.textTertiary}
+                value={notes}
+                onChangeText={setNotes}
+                multiline
+                onFocus={() => scrollToField('notes')}
+              />
+            </View>
           </ScrollView>
 
-          <View style={styles.footer}>
-            <TouchableOpacity style={styles.cancelBtn} onPress={onClose} disabled={submitting}>
+          <View style={[styles.footer, isKeyboardOpen && styles.footerCompact]}>
+            <TouchableOpacity
+              style={[styles.cancelBtn, isKeyboardOpen && styles.footerBtnCompact]}
+              onPress={onClose}
+              disabled={submitting}
+            >
               <Text style={styles.cancelText}>Cancel</Text>
             </TouchableOpacity>
             <TouchableOpacity
-              style={[styles.submitBtn, submitting && styles.btnDisabled]}
+              style={[
+                styles.submitBtn,
+                isKeyboardOpen && styles.footerBtnCompact,
+                submitting && styles.btnDisabled,
+              ]}
               onPress={handleSubmit}
               disabled={submitting}
             >
@@ -212,7 +314,7 @@ export default function DefectiveDetailsModal({
             </TouchableOpacity>
           </View>
         </View>
-      </KeyboardAvoidingView>
+      </View>
     </Modal>
   );
 }
@@ -238,6 +340,11 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
     gap: 10,
   },
+  headerCompact: {
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    alignItems: 'center',
+  },
   title: {
     ...TYPO.h5,
     color: DS.textPrimary,
@@ -256,7 +363,15 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   body: {
+    flexShrink: 1,
+  },
+  bodyContent: {
     padding: 16,
+    paddingBottom: 20,
+  },
+  bodyContentKeyboard: {
+    paddingTop: 12,
+    paddingBottom: 28,
   },
   label: {
     ...TYPO.c2,
@@ -329,6 +444,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 10,
   },
+  footerCompact: {
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+  },
   cancelBtn: {
     flex: 1,
     paddingVertical: 13,
@@ -347,6 +466,9 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.md,
     backgroundColor: DS.red,
     alignItems: 'center',
+  },
+  footerBtnCompact: {
+    paddingVertical: 10,
   },
   submitText: {
     ...TYPO.s2,
