@@ -236,7 +236,12 @@ export const submitPurchaseTrip = async (payload: {
   const res = await fetchUpload("/upload/odometer", formData);
   queryClient.invalidateQueries({ queryKey: ["purchase"] });
   queryClient.invalidateQueries({ queryKey: ["empty-cylinder-loads"] });
-  return payload.emptyLoadId ? { systemShortage: res.systemShortage } : res.data;
+  return payload.emptyLoadId
+    ? {
+        systemShortage: res.systemShortage,
+        alreadyCompleted: Boolean(res.alreadyCompleted),
+      }
+    : res.data;
 };
 
 export const getActivePurchaseTrip = (userId: number, forceRefresh = false) =>

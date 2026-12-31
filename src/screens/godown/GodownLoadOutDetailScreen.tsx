@@ -178,7 +178,7 @@ export default function GodownLoadOutDetailScreen() {
             <InfoRow
               icon="navigate-outline"
               label="TRIP"
-              value={`#${loadData.tripNumber ?? loadData.tripId} (${loadData.status})`}
+              value={`#${loadData.tripNumber ?? loadData.tripId} (${loadData.tripStatus || loadData.status})`}
             />
           ) : null}
           {loadData.depot ? (

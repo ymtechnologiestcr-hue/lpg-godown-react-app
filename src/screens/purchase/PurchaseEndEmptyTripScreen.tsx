@@ -134,7 +134,9 @@ export default function PurchaseEndEmptyTripScreen() {
       DeviceEventEmitter.emit("PURCHASE_FLOW_UPDATED");
       setCompleted(true);
 
-      if (result?.systemShortage > 0) {
+      if (result?.alreadyCompleted) {
+        showToast("Empty cylinder trip ended successfully (load was already completed)", "success");
+      } else if (result?.systemShortage > 0) {
         Alert.alert("Trip completed", `System shortage recorded: ${result.systemShortage} cylinder(s). See the return load for details.`);
       } else {
         showToast("Empty cylinder trip and load completed successfully", "success");
